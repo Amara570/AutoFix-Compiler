@@ -1,0 +1,752 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#F8FAFC">
+  <title>AutoFix Compiler</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/theme/eclipse.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap">
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.js" defer></script>
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" defer></script>
+  <style>
+    :root { color-scheme: light; --canvas:#F8FAFC; --border:#E2E8F0; --ink:#0F172A; --indigo:#4F46E5; --fixed:#059669; --warning:#D97706; --error:#DC2626; --mono:"JetBrains Mono",Consolas,monospace }
+    body { margin:0; font-family:system-ui,sans-serif; background:var(--canvas); color:var(--ink) }
+    [hidden] { display:none !important }
+    button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible { outline:2px solid var(--indigo); outline-offset:2px }
+    .mono, pre { font-family:var(--mono) }
+    .studio-card { background:#fff; border:1px solid var(--border); box-shadow:0 2px 4px #0f172a06 }
+    .primary { background:var(--indigo); color:#fff }
+    .primary:hover { background:#4338ca }
+    .tab { border-bottom:2px solid transparent; color:#475569 }
+    .tab[aria-selected="true"] { border-bottom-color:var(--indigo); color:var(--indigo) }
+    .pill { display:inline-flex; align-items:center; border-radius:999px; padding:2px 9px; white-space:nowrap; font-size:12px; font-weight:700; line-height:20px }
+    .error { color:var(--error); background:#fef2f2 }
+    .warning { color:var(--warning); background:#fffbeb }
+    .pill-fixed { color:var(--fixed); background:#ecfdf5 }
+    #issues { display:flex; flex-direction:column; gap:12px }
+    .finding-card { min-width:0; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:white }
+    .finding-header, .finding-group { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+    .finding-header { justify-content:space-between }
+    .finding-group-end { margin-left:auto }
+    #editor-host .CodeMirror { height:100%; font:14px/1.65 var(--mono); color:var(--ink) }
+    .CodeMirror-lines { padding:13px 0 }
+    .CodeMirror pre.CodeMirror-line, .CodeMirror pre.CodeMirror-line-like { padding:0 12px }
+    .CodeMirror-gutters { background:var(--canvas); border-right:1px solid var(--border) }
+    .CodeMirror-linenumber { color:#64748b; padding:0 6px 0 9px }
+    .diagnostic-gutter { width:20px }
+    .gutter-marker { display:grid; place-items:center; width:16px; height:16px; margin-top:3px; border:0; border-radius:4px; font:700 11px/1 system-ui,sans-serif }
+    .source-error { background:#fef2f2 }
+    .source-warning { background:#fffbeb }
+    .cm-s-eclipse .cm-keyword { color:#4338ca; font-weight:600 }
+    .cm-s-eclipse .cm-string { color:#047857 }
+    .cm-s-eclipse .cm-number { color:#b45309 }
+    .cm-s-eclipse .cm-comment { color:#64748b }
+    .cm-s-eclipse .cm-builtin { color:#6d28d9 }
+    .tree details > :not(summary) { margin-left:10px; padding-left:13px; border-left:1px solid var(--border) }
+    .tree summary { cursor:pointer; padding:2px 0 }
+    .tree-program { color:#4338ca } .tree-assign { color:#0369a1 } .tree-binop { color:#b45309 }
+    .tree-if { color:#7e22ce } .tree-while { color:#047857 }
+    .ast-button { padding:6px 10px; border:1px solid var(--border); border-radius:6px; font-size:13px; font-weight:600; white-space:nowrap }
+    .ast-button:not(:disabled):hover { background:#EEF2FF; color:var(--indigo) }
+    .ast-button:disabled { opacity:.45; cursor:default }
+    .ast-button[aria-pressed="true"] { background:#EEF2FF; color:var(--indigo); border-color:#C7D2FE }
+    #ast-viewport { display:block; width:100%; height:clamp(300px,50vh,550px); touch-action:none; cursor:grab; user-select:none;
+      background:#F8FAFC radial-gradient(#CBD5E1 1px, transparent 1px) 0 0 / 18px 18px }
+    #ast-viewport.dragging { cursor:grabbing }
+    .ast-edge { fill:none; stroke:#94A3B8; stroke-width:1.5 }
+    .ast-node rect { fill:#fff; stroke:#CBD5E1; stroke-width:1.5; filter:drop-shadow(0 2px 2px #0F172A16) }
+    .ast-node.root rect { fill:#EEF2FF; stroke:#4F46E5 }
+    .ast-node.warning rect { fill:#FFFBEB; stroke:#D97706 }
+    .ast-node.error rect { fill:#FEF2F2; stroke:#DC2626 }
+    #ast-scene { transform-origin:0 0 }
+    #ast-scene.ast-resetting { transition:transform .2s ease }
+    .ast-node .ast-type { fill:#0F172A; font-size:13px; font-weight:600 }
+    .ast-node .ast-label, .ast-node .ast-location { fill:#475569; font:11px var(--mono) }
+    .ast-node.warning .ast-location { fill:#92400E }
+    .ast-node.error .ast-location { fill:#B91C1C }
+    .ast-node-body { transform-box:fill-box; transform-origin:center; transition:transform 180ms ease-out }
+    .ast-node, .ast-edge { transition:opacity 180ms ease-out }
+    .ast-pending { opacity:0; pointer-events:none }
+    .ast-pending .ast-node-body { transform:scale(.92) }
+    #ast-dialog { position:fixed; inset:0; margin:0; width:100%; height:100%; max-width:none; max-height:none; padding:16px; background:var(--canvas) }
+    #ast-dialog[open], #ast-dialog #ast-workspace { display:flex; flex-direction:column; gap:12px }
+    #ast-dialog #ast-workspace, #ast-dialog #ast-graph, #ast-dialog #ast-viewport { flex:1; min-height:0 }
+    #ast-dialog #ast-graph { display:flex; flex-direction:column }
+    #ast-dialog #ast-viewport { height:auto }
+    #ast-dialog #ast-view-toggle { display:none }
+    @media (prefers-reduced-motion:reduce) {
+      .ast-node, .ast-edge, .ast-node-body, #ast-scene.ast-resetting { transition:none }
+    }
+    @media (max-width: 767px) {
+      .studio-header { height:auto; min-height:3.5rem }
+      .workspace { overflow-y:auto }
+      .editor-card { min-height:350px }
+      .pipeline-card { min-height:460px }
+    }
+  </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden">
+  <header class="studio-header h-14 shrink-0 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-slate-200 bg-white px-4 py-2">
+    <div class="flex items-center gap-2.5">
+      <span class="grid h-8 w-8 place-items-center rounded-lg bg-indigo-600 text-white" aria-hidden="true"><i class="h-4 w-4" data-lucide="terminal"></i></span>
+      <h1 class="text-base font-bold tracking-tight">AutoFix Compiler</h1>
+    </div>
+    <div class="flex flex-wrap items-center gap-3">
+      <select id="samples" aria-label="Sample preset" class="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-sm">
+        <option value="">Load Example...</option>
+      </select>
+      <button id="clear-editor" type="button" class="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-medium hover:bg-slate-50">Clear Editor</button>
+      <label class="flex cursor-pointer items-center gap-2 whitespace-nowrap text-sm font-medium">
+        <input id="auto-fix" class="peer sr-only" type="checkbox" role="switch" checked>
+        <span class="flex h-5 w-9 items-center rounded-full bg-slate-300 p-0.5 transition peer-checked:bg-indigo-600 peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 peer-focus-visible:ring-offset-2 [&>span]:transition-transform peer-checked:[&>span]:translate-x-4" aria-hidden="true"><span class="h-4 w-4 shrink-0 rounded-full bg-white shadow-sm"></span></span>
+        AI Auto-Fix
+      </label>
+      <button id="compile" type="button" class="primary flex items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold disabled:cursor-wait disabled:opacity-60" title="Ctrl+Enter or Command+Enter">
+        <i data-lucide="play" class="h-4 w-4" aria-hidden="true"></i><span>Compile &amp; Run</span><kbd class="hidden rounded bg-white/20 px-1 text-[11px] sm:inline">Ctrl ↵</kbd>
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace min-h-0 flex-1 grid grid-cols-12 gap-4 p-4 overflow-hidden">
+    <section aria-labelledby="source-title" class="studio-card editor-card col-span-12 md:col-span-5 min-h-0 min-w-0 flex flex-col overflow-hidden rounded-xl">
+      <div class="flex h-12 shrink-0 items-center gap-2 border-b border-slate-200 px-4">
+        <i data-lucide="file-code-2" class="h-4 w-4 text-indigo-600" aria-hidden="true"></i><h2 id="source-title" class="text-sm font-semibold">Source Editor</h2>
+      </div>
+      <div id="editor-host" class="min-h-0 flex-1"><textarea id="source" aria-label="AutoFix source code" spellcheck="false" class="mono h-full w-full resize-none p-3 text-sm"></textarea></div>
+      <footer class="mono flex h-9 shrink-0 items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 text-xs text-slate-600">
+        <span id="filename" class="truncate">program.af</span>
+        <label class="flex shrink-0 cursor-pointer items-center gap-1.5" title="Live Auto-Compile">
+          <input id="live-compile" type="checkbox" aria-label="Live Auto-Compile" class="accent-indigo-600" checked>
+          <span id="live-status" aria-live="polite">Live Sync: Ready</span>
+        </label>
+        <span id="line-count" class="whitespace-nowrap">1 line</span>
+      </footer>
+    </section>
+
+    <section aria-labelledby="pipeline-title" class="studio-card pipeline-card col-span-12 md:col-span-7 min-w-0 min-h-0 flex flex-col overflow-hidden rounded-xl">
+      <div class="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-4">
+        <h2 id="pipeline-title" class="flex items-center gap-2 text-sm font-semibold"><i data-lucide="workflow" class="h-4 w-4 text-indigo-600" aria-hidden="true"></i>Pipeline Inspector</h2>
+        <span id="status" class="text-right text-xs text-slate-600" role="status">Ready</span>
+      </div>
+      <div class="flex shrink-0 overflow-x-auto border-b border-slate-200 px-2" role="tablist" aria-label="Compiler pipeline">
+        <button id="tab-diagnostics" class="tab whitespace-nowrap px-3 py-2.5 text-sm font-semibold" role="tab" aria-controls="diagnostics" aria-selected="true">Diagnostics &amp; Auto-Fix</button>
+        <button id="tab-python" class="tab whitespace-nowrap px-3 py-2.5 text-sm font-semibold" role="tab" aria-controls="python-panel" aria-selected="false" tabindex="-1">Compiled Python &amp; Output</button>
+        <button id="tab-tokens" class="tab whitespace-nowrap px-3 py-2.5 text-sm font-semibold" role="tab" aria-controls="tokens-panel" aria-selected="false" tabindex="-1">Lexer Tokens</button>
+        <button id="tab-ast" class="tab whitespace-nowrap px-3 py-2.5 text-sm font-semibold" role="tab" aria-controls="ast-panel" aria-selected="false" tabindex="-1">Parser AST</button>
+      </div>
+      <div id="inspector-content" class="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-4">
+        <section id="diagnostics" role="tabpanel" aria-labelledby="tab-diagnostics" tabindex="0">
+          <div id="summary" class="mb-3 flex flex-wrap items-center gap-2"></div>
+          <div id="issues" class="flex flex-col gap-3"><p class="text-sm text-slate-600">Compile a program to see its diagnostics.</p></div>
+          <div id="comparison" class="mt-5" hidden>
+            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-semibold">Code Diff Comparison</h3>
+              <button id="apply-fix" class="rounded-md border border-indigo-200 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-40" type="button" disabled>Apply Fix to Editor</button>
+            </div>
+            <div class="grid grid-cols-1 gap-3 min-[540px]:grid-cols-2">
+              <div class="min-w-0 overflow-hidden rounded-lg border border-red-100 bg-red-50/50">
+                <h4 class="border-b border-red-100 px-3 py-2 text-xs font-semibold text-red-800">Original Source</h4>
+                <pre id="original" class="max-h-72 overflow-auto p-3 text-xs leading-6"></pre>
+              </div>
+              <div class="min-w-0 overflow-hidden rounded-lg border border-emerald-100 bg-emerald-50/50">
+                <h4 class="border-b border-emerald-100 px-3 py-2 text-xs font-semibold text-emerald-800">Auto-Fixed Source</h4>
+                <pre id="fixed" class="max-h-72 overflow-auto p-3 text-xs leading-6"></pre>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section id="python-panel" role="tabpanel" aria-labelledby="tab-python" tabindex="0" hidden>
+          <div class="overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+            <div class="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2">
+              <h3 class="text-sm font-semibold">Generated Python</h3>
+              <button id="copy" type="button" class="flex items-center gap-1.5 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold hover:bg-slate-50 disabled:opacity-40" disabled><i data-lucide="copy" class="h-3.5 w-3.5" aria-hidden="true"></i><span>Copy Code</span></button>
+            </div>
+            <pre id="python" class="max-h-80 overflow-auto p-3 text-sm leading-6">No Python generated yet.</pre>
+          </div>
+          <div class="mt-4 overflow-hidden rounded-lg bg-[#0F172A] text-slate-100">
+            <div class="flex items-center justify-between gap-2 border-b border-slate-700 px-3 py-2">
+              <h3 class="flex items-center gap-2 text-sm font-semibold"><i data-lucide="terminal" class="h-4 w-4" aria-hidden="true"></i>Console</h3><span id="exit" class="mono text-xs text-slate-300"></span>
+            </div>
+            <pre id="console" class="min-h-24 max-h-80 overflow-auto whitespace-pre-wrap break-words p-3 text-sm leading-6 text-emerald-200" aria-live="polite">No execution output yet.</pre>
+          </div>
+        </section>
+        <section id="tokens-panel" role="tabpanel" aria-labelledby="tab-tokens" tabindex="0" hidden>
+          <input id="token-search" class="mb-3 w-full rounded-md border border-slate-200 px-3 py-2 text-sm" type="search" placeholder="Filter by type, lexeme, or position" aria-label="Search tokens">
+          <div class="overflow-x-auto rounded-lg border border-slate-200">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-100 text-slate-700"><tr>
+                <th class="px-3 py-2" scope="col">#</th><th class="px-3 py-2" scope="col">Token Type</th><th class="px-3 py-2" scope="col">Lexeme</th><th class="whitespace-nowrap px-3 py-2" scope="col">Line : Col</th>
+              </tr></thead>
+              <tbody id="token-rows" class="mono divide-y divide-slate-200 text-xs"></tbody>
+            </table>
+          </div>
+        </section>
+        <section id="ast-panel" role="tabpanel" aria-labelledby="tab-ast" tabindex="0" hidden>
+          <div id="ast-workspace">
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-2" aria-label="AST controls">
+            <div class="flex flex-wrap items-center gap-2" id="ast-actions">
+              <button id="ast-animate" class="ast-button" type="button" disabled>Animate Tree Build</button>
+              <button id="ast-zoom-in" class="ast-button" type="button" disabled>Zoom In</button>
+              <button id="ast-zoom-out" class="ast-button" type="button" disabled>Zoom Out</button>
+              <button id="ast-reset" class="ast-button" type="button" disabled>Reset View</button>
+              <button id="ast-fullscreen" class="ast-button" type="button" disabled>Fullscreen</button>
+              <output id="ast-zoom" class="mono rounded border border-slate-200 bg-white px-2 py-1 text-xs" aria-label="Zoom level">100%</output>
+            </div>
+            <div id="ast-view-toggle" class="inline-flex rounded-md" role="group" aria-label="AST view">
+              <button id="ast-visual" class="ast-button rounded-r-none" type="button" aria-pressed="true">Visual Graph</button>
+              <button id="ast-text" class="ast-button rounded-l-none" type="button" aria-pressed="false">Tree Text</button>
+            </div>
+          </div>
+          <div id="ast-graph" class="overflow-hidden rounded-lg border border-slate-200">
+            <p id="ast-empty" class="p-3 text-sm text-slate-600">Compile a program to see its AST diagram.</p>
+            <svg id="ast-viewport" tabindex="0" role="img" aria-label="Abstract syntax tree. Drag or press the arrow keys to pan." hidden>
+              <g id="ast-scene"><g id="ast-edges"></g><g id="ast-nodes"></g></g>
+            </svg>
+          </div>
+          </div>
+          <div id="tree" class="tree mono break-words rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-6" hidden>No AST generated yet.</div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <dialog id="ast-dialog" aria-labelledby="ast-dialog-title">
+    <h2 id="ast-dialog-title" class="text-base font-semibold">Parser AST</h2>
+  </dialog>
+
+  <script>
+    const el = id => document.getElementById(id);
+    const tabs = [...document.querySelectorAll("[role=tab]")];
+    const presets = new Map();
+    const compileButton = el("compile");
+    const source = el("source");
+    let editor, tokens = [], generated = "", revision = 0, compiledSource = null;
+    let markedLines = [];
+    let compileTimer, activeCompile, readyFix;
+
+    function node(tag, text = "", classes = "") {
+      const element = document.createElement(tag);
+      element.className = classes;
+      element.textContent = text;
+      return element;
+    }
+    const pill = (text, color) => node("span", text, "pill " + color);
+    const currentSource = () => editor ? editor.getValue() : source.value;
+    const status = text => { el("status").textContent = text; };
+
+    function activate(tab) {
+      const changed = tab.getAttribute("aria-selected") !== "true";
+      for (const item of tabs) {
+        const active = item === tab;
+        item.setAttribute("aria-selected", String(active));
+        item.tabIndex = active ? 0 : -1;
+        el(item.getAttribute("aria-controls")).hidden = !active;
+      }
+      if (changed) el("inspector-content").scrollTop = 0;
+      tab.scrollIntoView({block:"nearest", inline:"nearest"});
+    }
+    tabs.forEach((tab, index) => {
+      tab.onclick = () => activate(tab);
+      tab.onkeydown = event => {
+        const next = {ArrowLeft:(index + tabs.length - 1) % tabs.length,
+          ArrowRight:(index + 1) % tabs.length, Home:0, End:tabs.length - 1}[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        activate(tabs[next]);
+        tabs[next].focus();
+      };
+    });
+
+    function jumpToLine(line) {
+      if (currentSource() !== compiledSource) return;
+      if (editor) {
+        const index = Math.min(Math.max(0, line - 1), editor.lastLine());
+        editor.setSelection({line:index, ch:0}, {line:index, ch:editor.getLine(index).length});
+        editor.scrollIntoView({line:index, ch:0}, 45);
+        editor.focus();
+      }
+    }
+
+    function clearMarkers() {
+      if (!editor) return;
+      editor.clearGutter("diagnostic-gutter");
+      markedLines.forEach(([handle, style]) => editor.removeLineClass(handle, "background", style));
+      markedLines = [];
+    }
+
+    function drawMarkers(diagnostics) {
+      if (!editor) return;
+      editor.operation(() => {
+        clearMarkers();
+        const issuesByLine = new Map();
+        for (const issue of diagnostics) {
+          const index = issue.line - 1;
+          if (index < 0 || index > editor.lastLine()) continue;
+          if (!issuesByLine.has(index) || issue.severity === "ERROR") issuesByLine.set(index, issue);
+        }
+        for (const [index, issue] of issuesByLine) {
+          const style = issue.severity.toLowerCase();
+          const marker = node("button", style === "error" ? "!" : "•", "gutter-marker " + style);
+          marker.type = "button";
+          marker.title = issue.message;
+          marker.setAttribute("aria-label", issue.severity + " on line " + issue.line);
+          marker.onclick = () => { activate(tabs[0]); jumpToLine(issue.line); };
+          editor.setGutterMarker(index, "diagnostic-gutter", marker);
+          markedLines.push([editor.addLineClass(index, "background", "source-" + style), "source-" + style]);
+        }
+      });
+    }
+
+    function sourceChanged() {
+      revision++;
+      readyFix = undefined;
+      el("apply-fix").disabled = true;
+      if (editor) editor.operation(clearMarkers);
+      const count = editor ? editor.lineCount() : source.value.split("\n").length;
+      el("line-count").textContent = count + (count === 1 ? " line" : " lines");
+      if (compiledSource !== null) status("Source changed");
+      scheduleCompile();
+    }
+
+    function drawTokens() {
+      const query = el("token-search").value.trim().toLowerCase();
+      const rows = document.createDocumentFragment();
+      tokens.forEach(({type, value, line, column}, index) => {
+        const lexeme = value === null ? "—" : JSON.stringify(value);
+        const position = line + " : " + column;
+        if (!(type + " " + lexeme + " " + position + " " + line + ":" + column).toLowerCase().includes(query)) return;
+        const tr = node("tr", "", "odd:bg-white even:bg-slate-50");
+        [index + 1, type, lexeme, position].forEach((text, col) =>
+          tr.append(node("td", text, "px-3 py-2 " + (col === 2 ? "break-all" : "whitespace-nowrap"))));
+        rows.append(tr);
+      });
+      if (!rows.childNodes.length) {
+        const tr = node("tr"), cell = node("td", tokens.length ? "No matching tokens." : "No tokens to display.", "px-3 py-3 text-slate-600");
+        cell.colSpan = 4;
+        tr.append(cell);
+        rows.append(tr);
+      }
+      el("token-rows").replaceChildren(rows);
+    }
+
+    const astViewport = el("ast-viewport");
+    const astScene = el("ast-scene");
+    const astWorkspace = el("ast-workspace");
+    const astDialog = el("ast-dialog");
+    const fullscreenButton = el("ast-fullscreen");
+    const astControls = ["ast-animate", "ast-zoom-in", "ast-zoom-out", "ast-reset", "ast-fullscreen"];
+    const astCard = {width:165, height:58, column:205, row:76};
+    let astScale = 1;
+    let astPanX = 24;
+    let astPanY = 24;
+    let astLevels = [], astAnimation = 0, astDrag = null;
+
+    function svgNode(tag, attrs = {}, text = "") {
+      const item = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [key, value] of Object.entries(attrs)) item.setAttribute(key, value);
+      if (text) item.textContent = text;
+      return item;
+    }
+
+    function applyAstView(smooth = false) {
+      astScene.classList.toggle("ast-resetting", smooth);
+      astScene.style.transform = "translate(" + astPanX + "px, " + astPanY + "px) scale(" + astScale + ")";
+      el("ast-zoom").textContent = Math.round(astScale * 100) + "%";
+    }
+
+    function resetAstView(smooth = false) {
+      astScale = 1;
+      astPanX = 24;
+      astPanY = 24;
+      applyAstView(smooth);
+    }
+
+    function drawGraph(tree) {
+      cancelAnimationFrame(astAnimation);
+      astLevels = [];
+      el("ast-nodes").replaceChildren();
+      el("ast-edges").replaceChildren();
+      el("ast-empty").hidden = Boolean(tree);
+      astViewport.toggleAttribute("hidden", !tree);
+      for (const id of astControls) el(id).disabled = !tree;
+      resetAstView();
+      if (!tree) return;
+
+      const {width, height, column, row} = astCard;
+      const nextRow = [];
+      const edges = document.createDocumentFragment(), nodes = document.createDocumentFragment();
+      function layout(data, depth, parent) {
+        const x = depth * column;
+        const y = Math.max(parent?.y ?? 0, nextRow[depth] ?? 0);
+        nextRow[depth] = y + row;
+        let edge = null;
+        if (parent) {
+          const startX = parent.x + width;
+          const startY = parent.y + height / 2;
+          const endY = y + height / 2;
+          const midX = (startX + x) / 2;
+          edge = svgNode("path", {class:"ast-edge",
+            d:"M " + startX + " " + startY + " C " + midX + " " + startY + ", " +
+              midX + " " + endY + ", " + x + " " + endY});
+          edges.append(edge);
+        }
+
+        const severity = data.has_error ? (data.severity === "WARNING" ? " warning" : " error") : "";
+        const card = svgNode("g", {class:"ast-node" + (parent ? "" : " root") + severity,
+          transform:"translate(" + x + " " + y + ")"});
+        const location = "Line " + data.line + (severity ? " · " + (data.severity || "ERROR") : "");
+        const labelChars = Array.from(data.label);
+        const label = labelChars.length > 20 ? labelChars.slice(0, 19).join("") + "…" : data.label;
+        const body = svgNode("g", {class:"ast-node-body"});
+        body.append(svgNode("rect", {width, height, rx:9}),
+          svgNode("text", {class:"ast-type", x:12, y:18}, data.type),
+          svgNode("text", {class:"ast-label", x:12, y:34}, label),
+          svgNode("text", {class:"ast-location", x:12, y:49}, location));
+        card.append(svgNode("title", {}, [data.type, data.label, location].join(" · ")), body);
+        nodes.append(card);
+        (astLevels[depth] ??= []).push({card, edge});
+        for (const child of data.children) layout(child, depth + 1, {x, y});
+      }
+      layout(tree, 0, null);
+      el("ast-edges").append(edges);
+      el("ast-nodes").append(nodes);
+    }
+
+    function zoomAst(delta) {
+      const next = Math.max(.4, Math.min(2, Math.round((astScale + delta) * 100) / 100));
+      if (next === astScale) return;
+      const {width, height} = astViewport.getBoundingClientRect();
+      const x = width / 2, y = height / 2, ratio = next / astScale;
+      astPanX = x - (x - astPanX) * ratio;
+      astPanY = y - (y - astPanY) * ratio;
+      astScale = next;
+      applyAstView();
+    }
+
+    function hideAstLevel(level, hidden) {
+      for (const {card, edge} of level) {
+        card.classList.toggle("ast-pending", hidden);
+        edge?.classList.toggle("ast-pending", hidden);
+      }
+    }
+
+    el("ast-animate").onclick = () => {
+      cancelAnimationFrame(astAnimation);
+      const animate = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      astLevels.forEach(level => hideAstLevel(level, animate));
+      if (!animate) return;
+      let start, shown = 0;
+      function reveal(now) {
+        start ??= now;
+        const visible = Math.min(astLevels.length, 1 + Math.floor((now - start) / 180));
+        while (shown < visible) hideAstLevel(astLevels[shown++], false);
+        if (shown < astLevels.length) astAnimation = requestAnimationFrame(reveal);
+      }
+      astAnimation = requestAnimationFrame(() => { astAnimation = requestAnimationFrame(reveal); });
+    };
+
+    el("ast-zoom-in").onclick = () => zoomAst(.15);
+    el("ast-zoom-out").onclick = () => zoomAst(-.15);
+    el("ast-reset").onclick = () => resetAstView(true);
+    astViewport.addEventListener("wheel", event => {
+      if (!event.deltaY) return;
+      event.preventDefault();
+      zoomAst(event.deltaY < 0 ? .15 : -.15);
+    }, {passive:false});
+
+    astViewport.addEventListener("pointerdown", event => {
+      if (astDrag || event.button !== 0) return;
+      astDrag = {id:event.pointerId, x:event.clientX - astPanX, y:event.clientY - astPanY};
+      astViewport.setPointerCapture(event.pointerId);
+      astViewport.classList.add("dragging");
+    });
+    astViewport.addEventListener("pointermove", event => {
+      if (astDrag?.id !== event.pointerId) return;
+      astPanX = event.clientX - astDrag.x;
+      astPanY = event.clientY - astDrag.y;
+      applyAstView();
+    });
+    astViewport.addEventListener("lostpointercapture", () => {
+      astDrag = null;
+      astViewport.classList.remove("dragging");
+    });
+    astViewport.addEventListener("keydown", event => {
+      const offsets = {ArrowLeft:[40, 0], ArrowRight:[-40, 0], ArrowUp:[0, 40], ArrowDown:[0, -40]};
+      if (!Object.hasOwn(offsets, event.key)) return;
+      event.preventDefault();
+      const [dx, dy] = offsets[event.key];
+      astPanX += dx;
+      astPanY += dy;
+      applyAstView();
+    });
+
+    fullscreenButton.onclick = () => {
+      if (astDialog.open) {
+        astDialog.close();
+        return;
+      }
+      astDialog.append(astWorkspace);
+      fullscreenButton.textContent = "Exit Fullscreen (Esc)";
+      astDialog.showModal();
+      fullscreenButton.focus();
+    };
+    astDialog.addEventListener("close", () => {
+      el("ast-panel").insertBefore(astWorkspace, el("tree"));
+      fullscreenButton.textContent = "Fullscreen";
+      fullscreenButton.focus();
+    });
+
+    function showAstView(visual) {
+      el("ast-visual").setAttribute("aria-pressed", String(visual));
+      el("ast-text").setAttribute("aria-pressed", String(!visual));
+      el("ast-graph").hidden = !visual;
+      el("ast-actions").hidden = !visual;
+      el("tree").hidden = visual;
+    }
+    el("ast-visual").onclick = () => showAstView(true);
+    el("ast-text").onclick = () => showAstView(false);
+
+    function drawTree(text) {
+      const root = {children:[]}, stack = [{indent:-1, item:root}];
+      for (const line of text.split("\n")) {
+        if (!line.trim()) continue;
+        const indent = line.length - line.trimStart().length;
+        while (stack.at(-1).indent >= indent) stack.pop();
+        const item = {label:line.trim(), children:[]};
+        stack.at(-1).item.children.push(item);
+        stack.push({indent, item});
+      }
+      const colors = {Program:"tree-program", AssignNode:"tree-assign", BinOpNode:"tree-binop",
+        IfNode:"tree-if", WhileNode:"tree-while"};
+      function branch(item, depth) {
+        const type = item.label.match(/\b(Program|AssignNode|BinOpNode|IfNode|WhileNode) \(line /)?.[1];
+        const color = type ? colors[type] + " font-semibold" : "text-slate-600";
+        if (!item.children.length) return node("div", item.label, color);
+        const details = node("details");
+        details.open = depth < 3;
+        details.append(node("summary", item.label, color));
+        for (const child of item.children) details.append(branch(child, depth + 1));
+        return details;
+      }
+      const items = root.children.map(item => branch(item, 0));
+      el("tree").replaceChildren(...(items.length ? items : [node("p", "No AST available.")]));
+    }
+
+    function drawDiagnostics(data, original) {
+      const findings = data.diagnostics;
+      const remaining = new Map();
+      const key = issue => JSON.stringify([issue.code, issue.message]);
+      for (const issue of data.remaining_diagnostics ?? findings) {
+        remaining.set(key(issue), (remaining.get(key(issue)) || 0) + 1);
+      }
+      let fixedCount = 0;
+      const cards = findings.map(issue => {
+        const count = remaining.get(key(issue)) || 0;
+        remaining.set(key(issue), Math.max(0, count - 1));
+        const repaired = count === 0;
+        if (repaired) fixedCount++;
+        const card = node("article", "", "finding-card rounded-lg border border-slate-200 bg-white px-3 py-2.5");
+        const header = node("div", "", "finding-header flex flex-wrap items-center justify-between gap-2");
+        const left = node("div", "", "finding-group flex flex-wrap items-center gap-2");
+        const right = node("div", "", "finding-group finding-group-end ml-auto flex flex-wrap items-center gap-2");
+        const line = node("button", "Line " + issue.line, "whitespace-nowrap text-xs font-semibold text-indigo-700 hover:underline");
+        line.type = "button";
+        line.onclick = () => jumpToLine(issue.line);
+        left.append(pill(issue.severity, issue.severity.toLowerCase()),
+          node("code", issue.code, "mono text-xs font-semibold text-slate-600"));
+        right.append(line);
+        if (repaired) right.append(pill("FIXED", "pill-fixed"));
+        header.append(left, right);
+        card.append(header, node("p", issue.message, "mt-2 break-words text-sm text-slate-700"));
+        return card;
+      });
+      const errors = findings.filter(issue => issue.severity === "ERROR").length;
+      el("summary").replaceChildren(pill(errors + (errors === 1 ? " Error" : " Errors"), "error"),
+        pill((findings.length - errors) + (findings.length - errors === 1 ? " Warning" : " Warnings"), "warning"),
+        pill(fixedCount + " Fixed", "pill-fixed"));
+      el("issues").replaceChildren(...(cards.length ? cards : [node("p", "No issues found.", "text-sm text-slate-600")]));
+      el("comparison").hidden = false;
+      el("original").textContent = original || "(empty)";
+      el("fixed").textContent = data.fixed_source || "(empty)";
+      drawMarkers(findings);
+    }
+
+    function display(data, original) {
+      compiledSource = original;
+      drawDiagnostics(data, original);
+      generated = data.generated_python;
+      readyFix = generated && data.fixed_source !== original && !data.remaining_diagnostics?.length
+        ? data.fixed_source : undefined;
+      el("apply-fix").disabled = readyFix === undefined;
+      el("python").textContent = generated || "No Python generated.";
+      el("copy").disabled = !generated;
+      el("copy").querySelector("span").textContent = "Copy Code";
+      const output = data.execution_output;
+      el("exit").textContent = output ? (output.timed_out ? "Timed out" :
+        output.exit_code === null ? "Unavailable" : "Exit " + output.exit_code) : "";
+      el("console").textContent = output ?
+        ([output.stdout, output.stderr].filter(Boolean).join(output.stdout.endsWith("\n") ? "" : "\n") || "(no output)") :
+        "Program was not run.";
+      tokens = data.tokens;
+      drawTokens();
+      drawTree(data.ast);
+      drawGraph(data.ast_tree);
+      status(!generated ? "Needs attention" : output && output.exit_code !== 0 ? "Execution stopped" : "Compiled");
+    }
+
+    const liveStatus = text => { el("live-status").textContent = "Live Sync: " + text; };
+
+    function scheduleCompile() {
+      clearTimeout(compileTimer);
+      if (activeCompile && !activeCompile.manual) activeCompile.controller.abort();
+      if (!el("live-compile").checked) { liveStatus("Off"); return; }
+      liveStatus("Pending…");
+      compileTimer = setTimeout(() => {
+        if (!activeCompile?.manual) compileEditor(false);
+      }, 600);
+    }
+
+    async function compileEditor(runOutput) {
+      clearTimeout(compileTimer);
+      if (activeCompile?.manual && !runOutput) return;
+      activeCompile?.controller.abort();
+      const job = {controller:new AbortController(), manual:runOutput};
+      activeCompile = job;
+      const original = currentSource(), compiledRevision = revision;
+      if (runOutput) {
+        compileButton.disabled = true;
+        compileButton.querySelector("span").textContent = "Compiling…";
+      }
+      status("Compiling…");
+      if (el("live-compile").checked) liveStatus("Compiling…");
+      try {
+        const response = await fetch("/api/compile", {method:"POST", headers:{"Content-Type":"application/json"},
+          signal:job.controller.signal,
+          body:JSON.stringify({code:original, auto_fix:el("auto-fix").checked, run_output:runOutput})});
+        if (!response.ok) throw new Error("Compile request failed (" + response.status + ").");
+        const data = await response.json();
+        if (job !== activeCompile || compiledRevision !== revision || job.controller.signal.aborted) return;
+        display(data, original);
+        if (el("live-compile").checked) liveStatus("Ready");
+      } catch (error) {
+        if (job === activeCompile && !job.controller.signal.aborted) {
+          status(error.message);
+          if (el("live-compile").checked) liveStatus("Retry on edit");
+        }
+      } finally {
+        if (job === activeCompile) {
+          activeCompile = undefined;
+          if (runOutput) {
+            compileButton.disabled = false;
+            compileButton.querySelector("span").textContent = "Compile & Run";
+            if (compiledRevision !== revision) scheduleCompile();
+          }
+        }
+      }
+    }
+
+    function run() {
+      if (!compileButton.disabled) compileEditor(true);
+    }
+    compileButton.onclick = run;
+    document.addEventListener("keydown", event => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        run();
+      }
+    });
+    el("token-search").addEventListener("input", drawTokens);
+    el("auto-fix").addEventListener("change", sourceChanged);
+    el("live-compile").addEventListener("change", scheduleCompile);
+    el("clear-editor").onclick = () => {
+      el("samples").value = "";
+      el("filename").textContent = "program.af";
+      setSource("");
+    };
+    el("apply-fix").onclick = () => {
+      if (readyFix === undefined || currentSource() !== compiledSource) return;
+      setSource(readyFix);
+    };
+    el("copy").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(generated);
+        el("copy").querySelector("span").textContent = "Copied";
+      } catch {
+        status("Clipboard unavailable. Select and copy the generated code.");
+      }
+    };
+    el("samples").onchange = event => loadPreset(event.target.value);
+
+    function setSource(code) {
+      if (editor) {
+        editor.setValue(code);
+        editor.focus();
+      } else {
+        source.value = code;
+        sourceChanged();
+        source.focus();
+      }
+    }
+
+    function loadPreset(id) {
+      const preset = presets.get(id);
+      if (!preset) return;
+      if (editor) {
+        editor.setValue(preset.code);
+        editor.scrollTo(0, 0);
+        editor.clearHistory();
+      } else {
+        source.value = preset.code;
+        sourceChanged();
+      }
+      el("samples").value = id;
+      el("filename").textContent = preset.filename;
+    }
+
+    document.addEventListener("DOMContentLoaded", async () => {
+      window.lucide?.createIcons();
+      if (window.CodeMirror) {
+        CodeMirror.defineMode("autofix", () => ({
+          token(stream) {
+            if (stream.eatSpace()) return null;
+            if (stream.match(/^#.*/)) return "comment";
+            if (stream.match(/^(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/)) return "string";
+            if (stream.match(/^(?:\d+(?:\.\d*)?|\.\d+)/)) return "number";
+            if (stream.match(/^(?:if|else|while|print|false)\b/)) return "keyword";
+            if (stream.match(/^env\b/)) return "builtin";
+            if (stream.match(/^\w+/)) return "variable";
+            if (stream.match(/^(?:==|!=|[=+*/<>-])/)) return "operator";
+            stream.next();
+            return null;
+          }
+        }));
+        editor = CodeMirror.fromTextArea(source, {
+          mode:"autofix", theme:"eclipse", lineNumbers:true, lineWrapping:false,
+          gutters:["CodeMirror-linenumbers", "diagnostic-gutter"], tabSize:4, indentUnit:4,
+          extraKeys:{"Ctrl-Enter":run, "Cmd-Enter":run}
+        });
+        editor.getInputField().setAttribute("aria-label", "AutoFix source code");
+        editor.on("change", sourceChanged);
+        new ResizeObserver(() => editor.refresh()).observe(el("editor-host"));
+      } else {
+        source.addEventListener("input", sourceChanged);
+        status("CodeMirror unavailable");
+      }
+      drawTokens();
+      try {
+        const response = await fetch("/api/samples");
+        if (!response.ok) throw new Error();
+        for (const preset of await response.json()) {
+          presets.set(preset.id, preset);
+          el("samples").add(new Option(preset.title, preset.id));
+        }
+        if (!revision) loadPreset("all_bugs");
+      } catch {
+        status("Sample presets unavailable");
+      }
+    });
+  </script>
+</body>
+</html>

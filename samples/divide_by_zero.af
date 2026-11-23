@@ -1,0 +1,5 @@
+total = 100
+divisor = 0
+result = total / divisor
+direct = 50 / 0
+print(result)

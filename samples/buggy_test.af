@@ -1,0 +1,15 @@
+password = "admin123"
+x = 50 / 0
+y = z + 10
+
+if (0) {
+    print("This branch is unreachable")
+} else {
+    print("This branch is reachable")
+}
+
+count = 3 * 2
+while (count > 0) {
+    print(count)
+    count = count - 1
+}

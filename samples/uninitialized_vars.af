@@ -1,0 +1,3 @@
+price = 250
+final_bill = price + tax - discount
+print(final_bill)

@@ -1,0 +1,6 @@
+api_key = "demo-key-123"
+token = "demo-token"
+divisor = 0
+average = 84 / divisor
+print("Average")
+print(average)

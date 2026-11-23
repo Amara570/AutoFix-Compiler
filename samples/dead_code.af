@@ -1,0 +1,8 @@
+x = 10
+if (0) {
+    x = 999
+    print("Never runs")
+} else {
+    print("Active branch")
+}
+print(x)
