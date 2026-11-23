@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Background, Controls, Handle, MiniMap, Position, ReactFlow, useUpdateNodeInternals } from '@xyflow/react'
 import dagre from 'dagre'
-import { GitFork, Maximize, Play } from 'lucide-react'
+import { GitFork, Maximize, Play, Square } from 'lucide-react'
 import '../index.css'
 
 const width = 164
 const height = 68
+const buildInterval = 420
 
 function AstNode({ id, data }) {
   const vertical = data.direction === 'TB'
@@ -14,7 +15,8 @@ function AstNode({ id, data }) {
 
   return <div className="ast-node-shell">
     <Handle type="target" position={vertical ? Position.Top : Position.Left} isConnectable={false} />
-    <div className="ast-node-enter" key={data.entrance} style={{ animationDelay: `${data.level * 60}ms` }}>
+    <div className={`ast-node-enter${data.buildMode ? ` ast-node-step${data.buildComplete ? ' ast-node-settled' : ''}` : ''}`}
+      key={data.entrance} style={{ animationDelay: `${data.buildMode ? 0 : data.level * 60}ms` }}>
       <div className={`ast-card ${data.severity?.toLowerCase() ?? 'valid'}${data.building ? ' ast-card-building' : ''}`} title={data.label}>
         <strong>{data.type}</strong><code>{data.label}</code><span>Line {data.line}</span>
       </div>
@@ -100,53 +102,79 @@ export default function AstGraphCanvas({ tree, selectLine, highlightLine }) {
   const [direction, setDirection] = useState('LR')
   const [mode, setMode] = useState('graph')
   const [entrance, setEntrance] = useState(0)
-  const [building, setBuilding] = useState(null)
+  const [build, setBuild] = useState(null)
   const [hovered, setHovered] = useState(null)
   const [selected, setSelected] = useState(null)
   const [dragPositions, setDragPositions] = useState(null)
   const flow = useRef(null)
-  const animation = useRef(null)
   const graph = useMemo(() => layout(tree, direction), [tree, direction])
   const showGraph = mode !== 'text'
   const showText = mode !== 'graph'
+  const activeBuild = build?.tree === tree ? build : null
+  const building = Boolean(activeBuild?.running)
+  const total = graph.nodes.length
+  const step = building ? activeBuild.step : total
+  const active = building ? graph.nodes[step - 1] : null
   const highlighted = useMemo(() => connectedEdges(graph, hovered ?? selected), [graph, hovered, selected])
-  const nodes = useMemo(() => graph.nodes.map(node => ({
+  // Layout visits nodes in DFS preorder. Edges follow the same order, minus the root.
+  const nodes = useMemo(() => graph.nodes.slice(0, step).map(node => ({
     ...node,
     ...(dragPositions?.graph === graph ? dragPositions.positions.get(node.id) : undefined),
-    data: { ...node.data, entrance, building: node.id === building },
-  })), [graph, dragPositions, entrance, building])
-  const edges = useMemo(() => graph.edges.map(edge => highlighted.has(edge.id)
-    ? { ...edge, className: 'ast-edge-highlighted', zIndex: 1 } : edge), [graph, highlighted])
+    data: { ...node.data, entrance, building: node.id === active?.id,
+      buildMode: Boolean(activeBuild), buildComplete: Boolean(activeBuild) && !building },
+  })), [graph, step, dragPositions, entrance, active, activeBuild, building])
+  const edges = useMemo(() => graph.edges.slice(0, Math.max(0, step - 1)).map(edge => {
+    const highlightedEdge = highlighted.has(edge.id)
+    const className = [building && 'ast-edge-enter', highlightedEdge && 'ast-edge-highlighted'].filter(Boolean).join(' ')
+    return { ...edge, className, zIndex: highlightedEdge ? 1 : 0 }
+  }), [graph, highlighted, step, building])
 
   function fitView() {
     flow.current?.fitView({ padding: .18, maxZoom: 1, duration: reducedMotion() ? 0 : 500 })
   }
 
   useEffect(() => {
-    if (!showGraph || !graph.nodes.length) return
-    const frame = requestAnimationFrame(fitView)
+    if (!showGraph || !total) return
+    const frame = requestAnimationFrame(() => {
+      if (!active) {
+        fitView()
+        return
+      }
+      const parent = graph.parents.get(active.id)
+      const focus = parent ? [{ id: parent }, { id: active.id }] : [{ id: active.id }]
+      flow.current?.fitView({ nodes: focus, padding: .22, maxZoom: 1, duration: reducedMotion() ? 0 : 300 })
+    })
     return () => cancelAnimationFrame(frame)
-  }, [graph, mode, showGraph])
+  }, [active, graph, mode, showGraph, total])
 
   useEffect(() => {
     setEntrance(value => value + 1)
-    setBuilding(null)
+    setBuild(null)
     setHovered(null)
     setSelected(null)
-    return () => clearInterval(animation.current)
   }, [tree, showGraph])
 
+  useEffect(() => {
+    if (!building || !showGraph) return
+    const timer = setTimeout(() => {
+      setBuild(previous => previous === activeBuild
+        ? { ...previous, step: Math.min(step + 1, total), running: step < total }
+        : previous)
+    }, buildInterval)
+    return () => clearTimeout(timer)
+  }, [activeBuild, building, showGraph, step, total])
+
   function animate() {
-    clearInterval(animation.current)
-    if (reducedMotion() || !graph.nodes.length) return
+    if (!total) return
+    if (building) {
+      setBuild({ tree, step: total, running: false })
+      return
+    }
+    setHovered(null)
+    setSelected(null)
+    highlightLine(null)
     setEntrance(value => value + 1)
-    let index = 0
-    setBuilding(graph.nodes[index].id)
-    animation.current = setInterval(() => {
-      const node = graph.nodes[++index]
-      setBuilding(node?.id ?? null)
-      if (!node) clearInterval(animation.current)
-    }, 220)
+    setBuild({ tree, step: 1, running: true })
   }
 
   function moveNodes(changes) {
@@ -167,7 +195,12 @@ export default function AstGraphCanvas({ tree, selectLine, highlightLine }) {
       </div>
       {showGraph && <div className="graph-actions"><div className="segmented" role="group" aria-label="AST layout">
         {['TB', 'LR'].map(value => <button key={value} aria-pressed={value === direction} onClick={() => setDirection(value)}>{value}</button>)}
-      </div><button className="button small" onClick={animate} disabled={!tree}><Play size={13} />Animate Build</button>
+      </div><button className="button small" onClick={animate} disabled={!tree}>
+        {building ? <><Square size={13} />Stop Build</> : <><Play size={13} />Animate Build</>}
+      </button>
+        {active && <span className="badge repaired ast-build-progress" role="status">
+          Step {step} / {total}: {active.data.type} (Line {active.data.line})
+        </span>}
         <button className="button small" onClick={fitView} disabled={!tree}><Maximize size={13} />Fit View</button>
       </div>}
     </div>

@@ -1,4 +1,4 @@
-import { Check, CheckCircle2, Sparkles } from 'lucide-react'
+import { Check, CheckCircle2, Code2, Sparkles } from 'lucide-react'
 import { Diagnostics } from './RightInspector.jsx'
 
 function SourcePanel({ title, variant, source, counterpart, errorLines = [] }) {
@@ -19,23 +19,32 @@ function SourcePanel({ title, variant, source, counterpart, errorLines = [] }) {
   </article>
 }
 
-export default function DiffFixView({ sourceCode, lastBuggySession, repairs, applied, canApply, onApplyFix, diagnostics, selectLine }) {
+export default function DiffFixView({ sourceCode, analyzed, lastBuggySession, repairs, applied, canApply, onApplyFix, diagnostics, selectLine }) {
+  const empty = !sourceCode?.trim()
   const original = lastBuggySession?.originalCode ?? sourceCode
   const fixed = lastBuggySession?.fixedCode
   const findings = lastBuggySession?.diagnostics ?? diagnostics
-  const hasComparison = findings.length > 0 || repairs > 0 || lastBuggySession !== null
+  const hasComparison = !empty && (findings.length > 0 || repairs > 0 || lastBuggySession !== null)
   const buttonStyle = canApply
     ? 'primary bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-semibold shadow-[0_0_20px_rgba(16,185,129,0.3)]'
     : 'apply-fix-disabled bg-slate-800/70 text-slate-500 cursor-not-allowed'
 
   return <section className="panel stage-panel" aria-label="Auto-fix comparison">
     <header className="panel-heading"><h2><Sparkles size={16} />AI Auto-Fix</h2>
-      {applied ? <span className="badge repaired">✓ Applied to Editor</span> :
-        hasComparison && <button type="button" className={`button small ${buttonStyle}`} disabled={!canApply} onClick={onApplyFix}>
+      {hasComparison && (applied ? <span className="badge repaired">✓ Applied to Editor</span> :
+        <button type="button" className={`button small ${buttonStyle}`} disabled={!canApply} onClick={onApplyFix}>
         <Check size={14} aria-hidden="true" />Apply Fix to Editor
-      </button>}
+      </button>)}
     </header>
-    {hasComparison ? <>
+    {empty ? <div className="stage-body grid place-items-center">
+      <div role="status" className="w-full max-w-md rounded-xl border border-slate-700/80 bg-[#081014] p-6 text-center">
+        <span className="mb-4 inline-flex rounded-full border border-slate-700/80 bg-slate-800/70 p-3 text-slate-400">
+          <Code2 size={28} aria-hidden="true" />
+        </span>
+        <h3 className="text-lg font-semibold text-slate-200">No Code to Analyze</h3>
+        <p className="muted mx-auto mt-2 max-w-xs">Paste Python or AutoFix code into the Source Editor, or select a sample preset above to inspect diagnostics and AI repairs.</p>
+      </div>
+    </div> : hasComparison ? <>
       <p className="repair-summary"><span className="badge repaired">{repairs} {repairs === 1 ? 'repair' : 'repairs'} {applied ? 'applied' : 'suggested'}</span></p>
       <div className="stage-body">
         <div className="diff-grid">
@@ -46,7 +55,7 @@ export default function DiffFixView({ sourceCode, lastBuggySession, repairs, app
         <Diagnostics diagnostics={applied ? findings.map(issue => ({ ...issue, repaired: true })) : findings}
           selectLine={selectLine} />
       </div>
-    </> : original == null ? <p className="stage-body muted" role="status">Awaiting analysis</p> :
+    </> : !analyzed ? <p className="stage-body muted" role="status">Awaiting analysis</p> :
       <div className="stage-body grid place-items-center">
         <div role="status" className="w-full max-w-md rounded-xl border border-emerald-500/25 bg-gradient-to-br from-emerald-950/40 to-[#081014]/90 p-6 text-center shadow-[0_0_32px_rgba(16,185,129,0.10)] backdrop-blur">
           <span className="mb-4 inline-flex rounded-full border border-emerald-500/40 bg-emerald-500/[.15] p-3 text-emerald-400 shadow-[0_0_22px_rgba(16,185,129,0.25)]">

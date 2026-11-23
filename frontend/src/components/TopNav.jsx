@@ -8,7 +8,6 @@ export default function TopNav({ home }) {
     <div className="brand">
       <span className="brand-icon bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950"><Terminal size={20} /></span>
       <h1>AutoFix <span>Compiler</span></h1>
-      <span className="language-chip">V2.0</span>
       <button className="button home-button" aria-label="Home" title="Home" onClick={home}><House size={15} /></button>
     </div>
     <div className="flex shrink-0 items-center gap-3">

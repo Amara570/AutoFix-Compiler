@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import LandingHero from './components/LandingHero.jsx'
+import LandingPage from './components/LandingPage.jsx'
 import TopNav from './components/TopNav.jsx'
 import ControlToolbar from './components/ControlToolbar.jsx'
 import InspectorTabs from './components/InspectorTabs.jsx'
@@ -36,6 +36,7 @@ export default function App() {
   const [showStudio, setShowStudio] = useState(false)
   const [code, setCode] = useState(null)
   const sourceRef = useRef(null)
+  const requestedSample = useRef(null)
   const [sample, setSample] = useState('')
   const [samples, setSamples] = useState([])
   const [sampleError, setSampleError] = useState(false)
@@ -74,7 +75,7 @@ export default function App() {
       })
       .then(items => {
         setSamples(items)
-        const initial = items.find(item => item.id === 'all_bugs') ?? items[0]
+        const initial = items.find(item => item.id === (requestedSample.current ?? 'all_bugs')) ?? items[0]
         if (initial && sourceRef.current === null) {
           sourceRef.current = initial.code
           setSample(initial.id)
@@ -144,13 +145,16 @@ export default function App() {
     tac: result?.tac_ir?.length,
     fix: diagnostics.filter(issue => issue.repaired).length,
   }
-  const filename = samples.find(item => item.id === sample)?.filename ?? 'program.af'
   const remaining = result?.remaining_diagnostics ?? []
   const canRepair = !autoFix && !running && remaining.some(issue =>
     issue.code !== 'API001' && (issue.severity === 'ERROR' || issue.code === 'SEC001'))
 
-  if (!showStudio) return <LandingHero open={selected => {
+  if (!showStudio) return <LandingPage open={(selected, sampleId) => {
     if (selected) setStage(selected)
+    if (sampleId) {
+      requestedSample.current = sampleId
+      if (samples.length) loadSample(sampleId)
+    }
     setShowStudio(true)
   }} />
 
@@ -161,7 +165,7 @@ export default function App() {
     <main className="studio-workspace">
       <Suspense fallback={<section className="panel empty-state" role="status">Loading source editor…</section>}>
         <CodeEditorPane code={code} setCode={updateSource} onPaste={() => changeAutoFix(false)}
-          filename={filename} language={result?.language}
+          language={result?.language}
           diagnostics={current ? diagnostics : []}
           selection={selection} run={runAndShow} status={sampleError && code == null ? 'Presets unavailable' : status} />
       </Suspense>
@@ -179,7 +183,7 @@ export default function App() {
           {stage === 'tac' && <TacIrView instructions={result?.tac_ir}
             optimized={Boolean(result && result.fixed_source !== result.original_source)}
             highlightLine={highlightLine} selectLine={selectLine} />}
-          {stage === 'fix' && <DiffFixView sourceCode={result?.original_source} lastBuggySession={comparison}
+          {stage === 'fix' && <DiffFixView sourceCode={code} analyzed={Boolean(result)} lastBuggySession={comparison}
             repairs={applied ? lastBuggySession.diagnostics.length : suggestedRepairs}
             diagnostics={diagnostics} selectLine={selectLine}
             applied={applied}

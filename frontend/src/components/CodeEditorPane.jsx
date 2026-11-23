@@ -61,7 +61,7 @@ function detectLanguage(code) {
     ? 'python' : 'autofix'
 }
 
-export default function CodeEditorPane({ code, setCode, onPaste, filename, language, diagnostics, selection, run, status }) {
+export default function CodeEditorPane({ code, setCode, onPaste, language, diagnostics, selection, run, status }) {
   const editorLanguage = language ?? detectLanguage(code ?? '')
   const [editor, setEditor] = useState(null)
   const highlights = useRef(null)
@@ -131,7 +131,7 @@ export default function CodeEditorPane({ code, setCode, onPaste, filename, langu
 
   return <section className="panel editor-pane" aria-label="Source editor">
     <header className="panel-heading source-heading">
-      <h2><FileCode2 size={16} />Source Editor <code>({filename})</code></h2>
+      <h2><FileCode2 size={16} />Source Editor</h2>
       <span className="editor-sync"><Radio size={13} />{editorLanguage === 'python' ? 'Python' : 'AutoFix'} Mode • Live Sync {status === 'Ready' ? 'Active' : status}</span>
     </header>
     <div className="editor-area"><Editor height="100%" theme="autofix-carbon" language={editorLanguage} value={code ?? ''}
