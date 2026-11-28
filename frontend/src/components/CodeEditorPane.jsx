@@ -61,7 +61,7 @@ function detectLanguage(code) {
     ? 'python' : 'autofix'
 }
 
-export default function CodeEditorPane({ code, setCode, onPaste, language, diagnostics, selection, run, status }) {
+export default function CodeEditorPane({ code, setCode, onPaste, onEditorLine, language, diagnostics, selection, run, status }) {
   const editorLanguage = language ?? detectLanguage(code ?? '')
   const [editor, setEditor] = useState(null)
   const highlights = useRef(null)
@@ -69,10 +69,12 @@ export default function CodeEditorPane({ code, setCode, onPaste, language, diagn
   const runRef = useRef(run)
   const changeRef = useRef(setCode)
   const pasteRef = useRef(onPaste)
+  const lineRef = useRef(onEditorLine)
   const codeRef = useRef(code ?? '')
   runRef.current = run
   changeRef.current = setCode
   pasteRef.current = onPaste
+  lineRef.current = onEditorLine
   codeRef.current = code ?? ''
 
   function mount(instance) {
@@ -91,9 +93,16 @@ export default function CodeEditorPane({ code, setCode, onPaste, language, diagn
       if (value !== codeRef.current) changeRef.current(value, reset)
     })
     const paste = instance.onDidPaste(() => pasteRef.current())
+    const click = instance.onMouseDown(({ target }) => {
+      if (target.position && [monaco.editor.MouseTargetType.CONTENT_TEXT, monaco.editor.MouseTargetType.CONTENT_EMPTY,
+        monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS].includes(target.type)) {
+        lineRef.current?.(target.position.lineNumber, target.position.column)
+      }
+    })
     instance.onDidDispose(() => {
       changes.dispose()
       paste.dispose()
+      click.dispose()
     })
     highlights.current = instance.createDecorationsCollection()
     gutters.current = instance.createDecorationsCollection()
@@ -124,9 +133,15 @@ export default function CodeEditorPane({ code, setCode, onPaste, language, diagn
     if (!model) return
     const line = selection?.line
     if (!line || line < 1 || line > model.getLineCount()) { highlights.current.clear(); return }
-    highlights.current.set([{ range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, className: 'source-highlight' } }])
-    editor.revealLineInCenterIfOutsideViewport(line)
-    if (selection.focus) { editor.setPosition({ lineNumber: line, column: 1 }); editor.focus() }
+    const range = model.validateRange(new monaco.Range(
+      line, selection.column ?? 1, selection.endLine ?? line, selection.endColumn ?? 1,
+    ))
+    const options = range.isEmpty()
+      ? { isWholeLine: true, className: 'source-highlight' }
+      : { inlineClassName: 'token-source-highlight' }
+    highlights.current.set([{ range, options }])
+    editor.revealRangeInCenterIfOutsideViewport(range)
+    if (selection.focus) { editor.setPosition(range.getStartPosition()); editor.focus() }
   }, [editor, selection, code])
 
   return <section className="panel editor-pane" aria-label="Source editor">

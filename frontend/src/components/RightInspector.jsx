@@ -33,6 +33,32 @@ export function Diagnostics({ diagnostics, selectLine, onRepair }) {
     </section>
 }
 
+export function CompilationHalt({ stage, reason, diagnostics, onOpenFix }) {
+  const syntax = stage === 'Syntax Analysis'
+  const tone = syntax ? 'border-rose-500/[.35] text-rose-200' : 'border-amber-500/[.35] text-amber-200'
+  const blockers = diagnostics.filter(issue => issue.severity === 'ERROR' || issue.code === 'SEC001')
+
+  return <div className="p-4">
+    <section className={`rounded-xl border bg-[#081014] p-4 ${tone}`} aria-labelledby="compiler-halt-title">
+      <div role="status">
+        <h2 id="compiler-halt-title" className="flex items-center gap-2 text-sm font-semibold">
+          <CircleAlert size={16} className="shrink-0" aria-hidden="true" />Compilation Halted at {stage}
+        </h2>
+        <p className="mt-2 text-sm text-slate-300">
+          {syntax && 'Tokenization completed. Parsing failed because of a syntax error. '}{reason}
+        </p>
+      </div>
+      {!!blockers.length && <ul className="mt-3 space-y-2 text-sm">
+        {blockers.map((issue, index) => <li key={index}>
+          <code className="text-xs">{issue.code} · Line {issue.line}</code>
+          <p className="break-words text-slate-300">{issue.message}</p>
+        </li>)}
+      </ul>}
+      <button type="button" className="button small mt-4" onClick={onOpenFix}>Open AI Auto-Fix →</button>
+    </section>
+  </div>
+}
+
 export function ExecutionTerminal({ execution, running, onRepair }) {
   const output = execution ? [execution.stdout, execution.stderr].filter(Boolean).join(execution.stdout.endsWith('\n') ? '' : '\n') : ''
   return <section className="panel inspector-panel" aria-label="Execution terminal"><header className="panel-heading"><h2><Terminal size={16} />Execution Terminal</h2><span className="language-chip">STDOUT</span></header>

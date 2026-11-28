@@ -10,9 +10,8 @@ import re
 import subprocess
 import sys
 from threading import BoundedSemaphore
-from traceback import format_exception_only
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -22,10 +21,12 @@ from src.ai_fixer import AIAutoFixer
 from src.codegen import CodeGenerator
 from src.ir_gen import IRGenerator, repaired_line_map
 from src.lexer import Tokenizer, token_end
-from src.parser import Parser
-from src.python_bridge import compile_python
+from src.parser import Parser, python_program
+from src.parsing_lab import build_parsing_lab, parse_custom_cfg
+from src.python_bridge import compile_python, parse_python, recover_python
 from src.python_fixer import repair_runtime_division
 from src.semantic import SemanticAnalyzer
+from src.tac_optimizer import optimize_tac
 
 
 ROOT = Path(__file__).resolve().parent
@@ -55,6 +56,20 @@ class CompileRequest(BaseModel):
     code: str = Field(max_length=12_000)
     auto_fix: bool = True
     run_output: bool = True
+
+
+class ParseCFGRequest(BaseModel):
+    grammar_text: str = Field(max_length=12_000)
+    input_string: str = Field(max_length=4096)
+    mode: str = Field(max_length=16)
+
+
+@app.post("/api/parse-cfg")
+def parse_cfg(request: ParseCFGRequest):
+    try:
+        return parse_custom_cfg(request.grammar_text, request.input_string, request.mode)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 @app.get("/", include_in_schema=False)
@@ -121,9 +136,25 @@ def _syntax_diagnostic(error):
             "column": getattr(error, "column", None) or getattr(error, "offset", None) or 1}
 
 
-def _tokens_json(tokens, source):
+def _tokens_json(tokens, source, original_source):
     records = []
     line_starts = [0, *(match.end() for match in re.finditer(r"\r\n|[\r\n]", source))]
+    original_starts = (line_starts if source == original_source else
+                       [0, *(match.end() for match in re.finditer(r"\r\n|[\r\n]", original_source))])
+    ascii_source = original_source.isascii()
+
+    def original_offset(offset):
+        row = bisect_right(line_starts, offset) - 1
+        return original_starts[row] + offset - line_starts[row]
+
+    def editor_position(offset):
+        row = bisect_right(original_starts, offset) - 1
+        column = offset - original_starts[row]
+        if not ascii_source:
+            prefix = original_source[original_starts[row]:offset]
+            column = len(prefix.encode("utf-16-le", errors="surrogatepass")) // 2
+        return row + 1, column + 1
+
     for index, token in enumerate(tokens):
         record = asdict(token)
         if isinstance(token.value, float) and not math.isfinite(token.value):
@@ -136,15 +167,35 @@ def _tokens_json(tokens, source):
                 end = start if token.type == "EOF" else line_start + token_end(source[line_start:], token)
             except AttributeError:
                 end = min(len(source), start + len(str(token.value))) if token.value is not None else start
-        record.update(index=index, start=start, end=end, span=f"[{start}..{end}]")
+        start, end = original_offset(start), original_offset(end)
+        line, column = editor_position(start)
+        end_line, end_column = editor_position(end)
+        record.update(index=index, start=start, end=end, span=f"[{start}..{end}]",
+                      lexeme=original_source[start:end],
+                      editor_range={"line": line, "column": column, "endLine": end_line, "endColumn": end_column})
         records.append(record)
     return records
 
 
+def _blocks_compilation(issue):
+    return issue["severity"] == "ERROR" or issue["code"] == "SEC001"
+
+
+def _halt_compilation(result, stage, run_output):
+    result["halted_stage"] = stage
+    result["halt_reason"] = (
+        "Syntax Error detected — AST, Symbol Table, and TAC IR cannot be constructed until syntax errors are fixed."
+        if stage == "Syntax Analysis" else
+        "Semantic Error detected — Three-Address Code (TAC IR) and Optimization are blocked until semantic errors are resolved."
+    )
+    result["has_syntax_error"] = stage == "Syntax Analysis"
+    result["has_semantic_error"] = stage == "Semantic Analysis"
+    return _report_compile_failure(result, run_output)
+
+
 def _report_compile_failure(result, run_output):
     if run_output:
-        blocking = [issue for issue in result["remaining_diagnostics"]
-                    if issue["severity"] == "ERROR" or issue["code"] == "SEC001"]
+        blocking = [issue for issue in result["remaining_diagnostics"] if _blocks_compilation(issue)]
         python_mode = result["language"] == "python"
         details = []
         for issue in blocking:
@@ -220,6 +271,7 @@ def _repair_python_execution(result, program, source, execution, auto_fix):
             result["suggested_repairs_count"] = len(result["diagnostics"])
             result["fixed_source"] = repair.source
             result["generated_python"] = generated
+            result["generated_code"] = generated
             result["tac_ir"] = IRGenerator().generate(repair.ast, repaired_line_map(source, repair.source))
             return attempted
         following = _runtime_error(attempted)
@@ -230,13 +282,44 @@ def _repair_python_execution(result, program, source, execution, auto_fix):
     return execution
 
 
+def _parse_source(source, tokens, language):
+    if language == "python":
+        return python_program(parse_python(source), source), None
+    parser = Parser(tokens, source=source, language=language)
+    return parser.parse(), parser.identifier_tokens
+
+
+def _analyze_program(program, identifiers):
+    analyzer = SemanticAnalyzer()
+    issues = analyzer.analyze(program, identifier_tokens=identifiers)
+    return issues, [asdict(symbol) for symbol in analyzer.symbol_metadata]
+
+
+def _publish_analysis(result, source, tokens, program, symbols):
+    ast_text = StringIO()
+    program.pretty_print(file=ast_text)
+    result["ast"] = ast_text.getvalue()
+    severities = {}
+    for issue in result["remaining_diagnostics"]:
+        line, severity = issue["line"], issue["severity"]
+        if severity == "ERROR" or line not in severities:
+            severities[line] = severity
+    result["ast_tree"] = program.to_tree(severities)
+    result["symbol_table"] = result["symbols"] = symbols
+    result["parsing_lab"] = build_parsing_lab(source, tokens, result["language"])
+
+
 @app.post("/api/compile")
 def compile_program(request: CompileRequest):
     source = request.code.replace("\r\n", "\n").replace("\r", "\n")
-    result = {"tokens": [], "ast": "", "ast_tree": None, "diagnostics": [], "remaining_diagnostics": [],
+    result = {"tokens": [], "ast": None, "ast_tree": None, "diagnostics": [], "remaining_diagnostics": [],
               "original_source": request.code, "fixed_source": request.code, "symbol_table": [],
               "suggested_fixed_source": source, "suggested_repairs_count": 0,
-              "language": "autofix", "tac_ir": [], "generated_python": "", "execution_output": None}
+              "language": "autofix", "tac_ir": [], "optimized_tac": [], "optimization_log": [],
+              "optimization_stats": {"original_count": 0, "optimized_count": 0, "reduction_percent": 0},
+              "generated_python": "", "generated_code": "", "symbols": [],
+              "parsing_lab": {"statements": [], "empty": not source.strip()}, "execution_output": None,
+              "halted_stage": None, "halt_reason": None, "has_syntax_error": False, "has_semantic_error": False}
     try:
         lexer = Tokenizer(source)
         result["language"] = lexer.language
@@ -244,88 +327,68 @@ def compile_program(request: CompileRequest):
         if not python_mode:
             lexer = Tokenizer(request.code, "autofix")
         tokens = lexer.tokenize(recover=True)
-        result["tokens"] = _tokens_json(tokens, source if python_mode else request.code)
-        if python_mode and source != request.code:
-            original_starts = [0, *(match.end() for match in re.finditer(r"\r\n|[\r\n]", request.code))]
-            normalized_starts = [0, *(match.end() for match in re.finditer(r"\n", source))]
-            for record in result["tokens"]:
-                for key in ("start", "end"):
-                    offset = record[key]
-                    row = bisect_right(normalized_starts, offset) - 1
-                    record[key] = offset + original_starts[row] - normalized_starts[row]
-                record["span"] = f"[{record['start']}..{record['end']}]"
-        parser = Parser(tokens, source=source, language=lexer.language)
-        program = parser.parse(recover=True)
-        lexer_issues = [] if python_mode and parser.diagnostics else list(map(_syntax_diagnostic, lexer.diagnostics))
-        syntax = sorted(
-            [*lexer_issues, *map(asdict, parser.diagnostics)],
-            key=lambda issue: (issue["line"], issue["column"]),
-        )
+        result["tokens"] = _tokens_json(tokens, source if python_mode else request.code, request.code)
+        syntax = list(map(_syntax_diagnostic, lexer.diagnostics))
+        issues = []
+        effective_source, effective_tokens = request.code, tokens
+        if python_mode or not syntax:
+            try:
+                program, identifiers = _parse_source(source, tokens, lexer.language)
+            except (SyntaxError, RecursionError, ValueError, UnicodeError) as error:
+                syntax = [_syntax_diagnostic(error)]
+        if not syntax:
+            issues, symbols = _analyze_program(program, identifiers)
         result["diagnostics"].extend(syntax)
-        ast_text = StringIO()
-        program.pretty_print(file=ast_text)
-        result["ast"] = ast_text.getvalue()
-        analyzer = SemanticAnalyzer()
-        issues = analyzer.analyze(program, identifier_tokens=parser.identifier_tokens)
-        result["symbol_table"] = [asdict(symbol) for symbol in analyzer.symbol_metadata]
         result["diagnostics"].extend(_diagnostic(issue) for issue in issues)
-        severities = {}
-        for issue in result["diagnostics"]:
-            line, severity = issue["line"], issue["severity"]
-            if severity == "ERROR" or line not in severities:
-                severities[line] = severity
-        result["ast_tree"] = program.to_tree(severities)
         if result["diagnostics"]:
             repair_diagnostics = result["diagnostics"].copy()
             try:
                 if python_mode:
+                    recovered_source = None
+                    if syntax:
+                        _, recovered_source, recovered_diagnostics = recover_python(source)
+                        if recovered_diagnostics:
+                            syntax = list(map(asdict, recovered_diagnostics))
+                            result["diagnostics"] = syntax.copy()
+                            repair_diagnostics = syntax.copy()
                     repair = AIAutoFixer(source.split("\n"), issues).fix_python(
-                        recovered_source=parser.recovered_source, use_ai=request.auto_fix,
+                        recovered_source=recovered_source, use_ai=request.auto_fix,
                         diagnostics=repair_diagnostics,
                     )
                 else:
                     repair = _suggest_repair(source, issues, syntax, repair_diagnostics, request.auto_fix)
+                if repair is not None and repair.source != source and request.auto_fix:
+                    repaired_tokens = Tokenizer(repair.source, lexer.language).tokenize()
+                    repaired_program, repaired_identifiers = _parse_source(repair.source, repaired_tokens, lexer.language)
+                    repaired_issues, repaired_symbols = _analyze_program(repaired_program, repaired_identifiers)
+                    program, issues, symbols = repaired_program, repaired_issues, repaired_symbols
+                    effective_source, effective_tokens = repair.source, repaired_tokens
+                    result["diagnostics"] = repair_diagnostics
+                    result["fixed_source"] = repair.source
+                    syntax = []
             except (SyntaxError, RecursionError, ValueError, UnicodeError):
                 repair = None
             if repair is not None:
                 if not repair.diagnostics and repair.source != source:
                     result["suggested_fixed_source"] = repair.source
                     result["suggested_repairs_count"] = len(repair_diagnostics)
-                if request.auto_fix:
-                    result["diagnostics"] = repair_diagnostics
-                    program, issues = repair.ast, repair.diagnostics
-                    result["fixed_source"] = repair.source
-                    syntax = []
         result["remaining_diagnostics"] = syntax + [_diagnostic(issue) for issue in issues]
+        if syntax:
+            return _halt_compilation(result, "Syntax Analysis", request.run_output)
+
+        _publish_analysis(result, effective_source, effective_tokens, program, symbols)
+        if any(map(_blocks_compilation, result["remaining_diagnostics"])):
+            return _halt_compilation(result, "Semantic Analysis", request.run_output)
+
         line_map = None
         if request.auto_fix and result["fixed_source"] != request.code:
             line_map = repaired_line_map(source, result["fixed_source"])
-        result["tac_ir"] = IRGenerator().generate(program, line_map)
         raw_python = python_mode and not request.auto_fix
-        if raw_python:
-            try:
-                compile_python(request.code)
-            except SyntaxError as error:
-                if not syntax:
-                    issue = _syntax_diagnostic(error)
-                    result["diagnostics"].append(issue)
-                    result["remaining_diagnostics"].append(issue)
-                if request.run_output:
-                    summary = f"Line {error.lineno or 1}: {type(error).__name__}: {error.msg}"
-                    result["execution_output"] = {
-                        "stdout": "", "exit_code": 1, "timed_out": False,
-                        "stderr": summary + "\n" + "".join(format_exception_only(type(error), error)),
-                    }
-                return result
-        elif syntax:
-            return _report_compile_failure(result, request.run_output)
-
         generated = request.code if raw_python else CodeGenerator().generate(program)
         if not raw_python:
             compile_python(generated)
-        result["generated_python"] = generated
-        if not raw_python and any(issue.severity == "ERROR" or issue.code == "SEC001" for issue in issues):
-            return _report_compile_failure(result, request.run_output)
+        result["tac_ir"] = IRGenerator().generate(program, line_map)
+        result["generated_python"] = result["generated_code"] = generated
         if request.run_output:
             execution = _run_python(generated, python_mode=python_mode)
             if python_mode:
@@ -334,6 +397,7 @@ def compile_program(request: CompileRequest):
                 execution["stderr"] = f"Runtime Error Report:\n{execution['stderr']}"
                 execution["exit_code"] = 1
             result["execution_output"] = execution
+        result.update(optimize_tac(result["tac_ir"]))
     except (SyntaxError, RecursionError, ValueError, UnicodeError) as exc:
         issue = _syntax_diagnostic(exc)
         result["diagnostics"].append(issue)

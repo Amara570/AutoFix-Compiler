@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import operator
 from dataclasses import dataclass, fields
 from typing import Literal
@@ -51,6 +52,44 @@ class SymbolMetadata:
     initialized: bool
     refs: int
     declared_at: str
+    value: str = "Uninitialized"
+    size: str = "0 bytes"
+
+    def set_value(self, inferred: str, value: str, *, string_length: int | None = None) -> None:
+        self.type = inferred if inferred in _SYMBOL_SIZES or inferred == "str" else "unknown"
+        self.value = value
+        self.size = _SYMBOL_SIZES.get(self.type, "0 bytes")
+        if self.type == "str":
+            self.size = ("1 byte/char" if string_length is None else
+                         "1 byte" if string_length == 1 else f"{string_length} bytes")
+
+
+_SYMBOL_SIZES = {"int": "4 bytes", "float": "4 bytes", "bool": "1 byte",
+                 "list": "8 bytes", "dict": "8 bytes", "func": "8 bytes"}
+
+
+def format_symbol_constant(value) -> str:
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    try:
+        return repr(value)
+    except ValueError:
+        return hex(value)
+
+
+def _autofix_expression_text(node: Expression, *, nested=False) -> str:
+    if isinstance(node, LiteralNode):
+        return format_symbol_constant(node.value)
+    if isinstance(node, EnvNode):
+        return f"env({format_symbol_constant(node.name)})"
+    if isinstance(node, VarNode):
+        return node.name
+    if isinstance(node, UnaryOpNode):
+        return node.operator + _autofix_expression_text(node.operand, nested=True)
+    left = _autofix_expression_text(node.left, nested=True)
+    right = _autofix_expression_text(node.right, nested=True)
+    expression = f"{left} {node.operator} {right}"
+    return f"({expression})" if nested else expression
 
 
 class SymbolTable(dict[str, Symbol]):
@@ -93,7 +132,7 @@ _UNARY_OPERATIONS = {"+": operator.pos, "-": operator.neg}
 class SemanticAnalyzer:
     def __init__(self):
         self.symbol_table = SymbolTable()
-        self._assignment_types: dict[int, type] | None = None
+        self._assignment_values: dict[int, Symbol] | None = None
         self.symbol_metadata: list[SymbolMetadata] = []
 
     def analyze(self, program: Program, *, identifier_tokens: dict[int, Token] | None = None) -> list[Diagnostic]:
@@ -109,7 +148,7 @@ class SemanticAnalyzer:
             )
             return diagnostics
         diagnostics: list[Diagnostic] = []
-        self._assignment_types = {} if identifier_tokens is not None else None
+        self._assignment_values = {} if identifier_tokens is not None else None
         self.symbol_metadata = []
         self.symbol_table = self._block(program.statements, SymbolTable(), diagnostics)
         if identifier_tokens is not None:
@@ -122,57 +161,57 @@ class SemanticAnalyzer:
         records: dict[str, SymbolMetadata] = {}
         declared: set[str] = set()
         bad_reads = {id(issue.ast_node) for issue in diagnostics if issue.code == "ERR001"}
-        scope_id = 0
 
         def location(node: Node) -> str:
             token = tokens.get(id(node))
             return f"L{token.line}:{token.column}" if token is not None else f"L{node.line}:1"
 
-        def visit(node: Node, scope: int, level: int) -> None:
-            nonlocal scope_id
+        def visit(node: Node) -> None:
             if isinstance(node, AssignNode):
-                visit(node.value, scope, level)
+                visit(node.value)
                 declared.add(node.name)
                 if node.name not in records:
                     kind = "secret" if is_secret_name(node.name) else "variable"
                     records[node.name] = SymbolMetadata(
-                        node.name, kind, "unknown", f"Scope #{scope} (Lvl {level})", True, 0, location(node),
+                        node.name, kind, "unknown", "Global", True, 0, location(node),
                     )
                 entry = records[node.name]
                 if entry.initialized:
-                    inferred = self._assignment_types.get(id(node))
-                    if inferred is None and isinstance(node.value, LiteralNode):
-                        inferred = type(node.value.value)
-                    entry.type = {str: "string", int: "int", float: "float", bool: "bool"}.get(inferred, "unknown")
+                    inferred = self._assignment_values.get(id(node), Symbol())
+                    if isinstance(node.value, LiteralNode) and inferred.type is None:
+                        inferred = Symbol(type(node.value.value), node.value.value)
+                    value = inferred.value
+                    entry.set_value(
+                        inferred.type.__name__ if inferred.type is not None else "unknown",
+                        format_symbol_constant(value) if value is not None else _autofix_expression_text(node.value),
+                        string_length=len(value) if isinstance(value, str) else None,
+                    )
             elif isinstance(node, VarNode):
                 entry = records.get(node.name)
                 if id(node) in bad_reads:
                     if entry is None or entry.initialized:
                         records[node.name] = SymbolMetadata(
                             node.name, "secret" if is_secret_name(node.name) else "variable", "unknown",
-                            f"Scope #{scope} (Lvl {level})", False, entry.refs if entry else 0,
+                            "Global", False, entry.refs if entry else 0,
                             location(node) + " (undeclared)",
                         )
                 elif entry is not None and node.name in declared:
                     entry.refs += 1
             elif isinstance(node, (IfNode, WhileNode)):
-                visit(node.condition, scope, level)
+                visit(node.condition)
                 branches = (node.then_body, node.else_body) if isinstance(node, IfNode) else (node.body,)
                 for branch in branches:
                     if branch is not None:
-                        scope_id += 1
-                        visit_block(branch, scope_id, level + 1)
+                        for statement in branch:
+                            visit(statement)
             else:
                 for field in fields(node):
                     child = getattr(node, field.name)
                     if isinstance(child, Node):
-                        visit(child, scope, level)
+                        visit(child)
 
-        def visit_block(statements: list[Statement], scope: int, level: int) -> None:
-            for node in statements:
-                visit(node, scope, level)
-
-        visit_block(program.statements, 0, 0)
+        for node in program.statements:
+            visit(node)
         return list(records.values())
 
     @staticmethod
@@ -207,8 +246,8 @@ class SemanticAnalyzer:
                     )
                 value = self._expression(node.value, symbols, diagnostics)
                 symbols[node.name] = value
-                if self._assignment_types is not None and diagnostics is not None and value.type is not None:
-                    self._assignment_types[id(node)] = value.type
+                if self._assignment_values is not None and diagnostics is not None:
+                    self._assignment_values[id(node)] = value
             elif isinstance(node, PrintNode):
                 self._expression(node.value, symbols, diagnostics)
             elif isinstance(node, IfNode):

@@ -21,6 +21,7 @@ class Instruction:
     instruction: str
     source_line: int
     is_optimized: bool
+    temporary: bool = False
 
 
 def repaired_line_map(original: str, repaired: str) -> dict[int, tuple[int, bool]]:
@@ -50,6 +51,7 @@ class IRGenerator:
         self._lines = line_map or {}
         self._next_temp = self._next_label = 0
         self._names: set[str] = set()
+        self._temporaries: set[str] = set()
         self._collect_names(program)
         self._block(program.statements)
         return [asdict(instruction) for instruction in self._instructions]
@@ -69,6 +71,7 @@ class IRGenerator:
             self._next_temp += 1
         name = f"t{self._next_temp}"
         self._next_temp += 1
+        self._temporaries.add(name)
         return name
 
     def _label(self) -> str:
@@ -78,7 +81,11 @@ class IRGenerator:
 
     def _emit(self, op: Op, instruction: str, line: int) -> None:
         source_line, optimized = self._lines.get(line, (line, False))
-        self._instructions.append(Instruction(len(self._instructions), op, instruction, source_line, optimized))
+        target, assignment, _ = instruction.partition(" = ")
+        temporary = bool(assignment and target in self._temporaries)
+        self._instructions.append(Instruction(
+            len(self._instructions), op, instruction, source_line, optimized, temporary,
+        ))
 
     def _block(self, statements: list[Statement]) -> None:
         for node in statements:

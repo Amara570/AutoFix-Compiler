@@ -1,21 +1,76 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Braces, ChevronDown, GitFork, Layers3, ListChecks, ListTree, Maximize2, Minimize2,
+  PanelLeftClose, PanelLeftOpen, ScanLine, Sparkles, Workflow } from 'lucide-react'
 import LandingPage from './components/LandingPage.jsx'
 import TopNav from './components/TopNav.jsx'
 import ControlToolbar from './components/ControlToolbar.jsx'
-import InspectorTabs from './components/InspectorTabs.jsx'
-import TokenVisualizer from './components/TokenVisualizer.jsx'
-import SemanticPanel from './components/SemanticPanel.jsx'
+import TokensView from './components/TokensView.jsx'
+import SymbolsView from './components/SymbolsView.jsx'
 import DiffFixView from './components/DiffFixView.jsx'
 import CodegenView from './components/CodegenView.jsx'
 import TacIrView from './components/TacIrView.jsx'
-import { ExecutionTerminal, markRepairs } from './components/RightInspector.jsx'
+import { CompilationHalt, ExecutionTerminal, markRepairs } from './components/RightInspector.jsx'
 import useCompiler from './useCompiler.js'
 
 const CodeEditorPane = lazy(() => import('./components/CodeEditorPane.jsx'))
 const AstGraphCanvas = lazy(() => import('./components/AstGraphCanvas.jsx'))
+const ParsingLabView = lazy(() => import('./components/ParsingLabView.jsx'))
+const syntaxDependentStages = ['parser', 'll1', 'lr1', 'semantic', 'tac', 'codegen']
+const semanticDependentStages = ['tac', 'codegen']
+const analyzerStages = [
+  ['ll1', 'LL(1) Parser', Workflow],
+  ['lr1', 'LR(1) Parser', Layers3],
+  ['parser', 'AST', GitFork],
+  ['semantic', 'Symbol Table', ListChecks],
+  ['tac', 'TAC IR', ListTree],
+]
+const phaseTitles = {
+  lexer: ['Lexical Analyzer', 'Tokens'],
+  ...Object.fromEntries(analyzerStages.map(([id, title]) => [id, ['Syntax & Semantic Analyzer', title]])),
+  fix: [null, 'AI Auto-Fix'],
+  codegen: [null, 'Codegen & Output'],
+}
 
-function countNodes(tree) {
-  return tree ? 1 + tree.children.reduce((total, child) => total + countNodes(child), 0) : 0
+function PhaseSidebar({ stage, collapsed, onCollapse, onNavigate, inert, issues }) {
+  const [analyzerOpen, setAnalyzerOpen] = useState(true)
+  const CollapseIcon = collapsed ? PanelLeftOpen : PanelLeftClose
+  const collapseLabel = collapsed ? 'Expand compiler phases' : 'Collapse compiler phases'
+
+  function stageLink(id, label, Icon) {
+    return <button key={id} type="button" className="phase-link"
+      aria-current={stage === id ? 'page' : undefined} onClick={() => onNavigate(id)}>
+      <Icon size={15} aria-hidden="true" /><span>{label}</span>
+      {id === 'fix' && issues > 0 && <small className="phase-issue-badge" aria-label={`${issues} ${issues === 1 ? 'issue' : 'issues'}`}>{issues}</small>}
+    </button>
+  }
+
+  return <nav className="phase-sidebar" aria-label="Compiler phases" inert={inert}>
+    <header className="phase-sidebar-header">
+      {!collapsed && <h2>Compiler Phases</h2>}
+      <button type="button" className="phase-collapse" aria-expanded={!collapsed} aria-controls="compiler-phase-links"
+        aria-label={collapseLabel} title={collapseLabel} onClick={onCollapse}>
+        <CollapseIcon size={17} aria-hidden="true" />
+      </button>
+    </header>
+    <div id="compiler-phase-links" className="phase-links" hidden={collapsed}>
+      {stageLink('lexer', 'Lexical Analyzer', ScanLine)}
+      <div className="phase-analyzer">
+        <button type="button" className="phase-link phase-disclosure" aria-expanded={analyzerOpen}
+          aria-controls="compiler-analyzer-links" onClick={() => setAnalyzerOpen(!analyzerOpen)}>
+          <GitFork size={15} aria-hidden="true" />
+          <span>Syntax / Semantic Analyzer</span>
+          <ChevronDown size={13} aria-hidden="true" />
+        </button>
+        <div id="compiler-analyzer-links" className="phase-nested" hidden={!analyzerOpen}>
+          {analyzerStages.map(([id, label, Icon]) => stageLink(id, label, Icon))}
+        </div>
+      </div>
+      <div className="phase-quick-links">
+        {stageLink('fix', 'AI Auto-Fix', Sparkles)}
+        {stageLink('codegen', 'Codegen & Output', Braces)}
+      </div>
+    </div>
+  </nav>
 }
 
 function buggySnapshot(result) {
@@ -32,6 +87,12 @@ function isApplied(session, source) {
   return Boolean(session && session.originalCode !== session.fixedCode && source === session.fixedCode)
 }
 
+function statementAt(statements, line, column) {
+  const onLine = statements.filter(item => item.line <= line && item.end_line >= line)
+  return onLine.find(item => (item.line < line || item.column <= column)
+    && (item.end_line > line || item.end_column > column)) ?? onLine[0]
+}
+
 export default function App() {
   const [showStudio, setShowStudio] = useState(false)
   const [code, setCode] = useState(null)
@@ -42,11 +103,21 @@ export default function App() {
   const [sampleError, setSampleError] = useState(false)
   const [autoFix, setAutoFix] = useState(false)
   const [stage, setStage] = useState('parser')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [inspectorExpanded, setInspectorExpanded] = useState(false)
+  const inspectorRef = useRef(null)
+  const expandButtonRef = useRef(null)
+  const phaseHeadingRef = useRef(null)
   const [selection, setSelection] = useState(null)
+  const [parserSelection, setParserSelection] = useState(null)
   const [lastBuggySession, setLastBuggySession] = useState(null)
   const compiler = useCompiler(code, autoFix, showStudio, sourceRef)
   const { current, status, running, run, analyze, reset } = compiler
   const result = current ? compiler.result : null
+  const statements = result?.parsing_lab?.statements
+  const activeStatement = statements?.find(item => item.id === parserSelection?.id)
+    ?? (statements && parserSelection && statementAt(statements, parserSelection.line, parserSelection.column))
+    ?? statements?.[0]
   const applied = isApplied(lastBuggySession, code)
   const comparison = applied ? lastBuggySession : buggySnapshot(result) ??
     (!result && code === lastBuggySession?.originalCode ? lastBuggySession : null)
@@ -98,12 +169,35 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [runAndShow, showStudio])
 
+  useEffect(() => {
+    if (!showStudio || !inspectorExpanded) return
+    function exitOnEscape(event) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      setInspectorExpanded(false)
+      expandButtonRef.current?.focus({ preventScroll: true })
+    }
+    window.addEventListener('keydown', exitOnEscape)
+    return () => window.removeEventListener('keydown', exitOnEscape)
+  }, [showStudio, inspectorExpanded])
+
+  function navigateStage(next) {
+    setSelection(null)
+    setStage(next)
+  }
+
+  function navigateFromSidebar(next) {
+    navigateStage(next)
+    if (window.matchMedia('(max-width: 767px)').matches) inspectorRef.current?.scrollIntoView({ block: 'start' })
+  }
+
   function updateSource(value, resetAutoFix = false) {
     if (resetAutoFix) changeAutoFix(false)
     if (sourceRef.current === value) return
     reset()
     sourceRef.current = value
     setSelection(null)
+    setParserSelection(null)
     setCode(value)
   }
 
@@ -134,18 +228,37 @@ export default function App() {
     if (current) setSelection(line ? { line, focus: false } : null)
   }
 
+  function selectToken(token) {
+    if (current) setSelection({ ...token.editor_range, focus: true })
+  }
+
+  function highlightToken(token) {
+    if (!current) return
+    setSelection(previous => token ? { ...token.editor_range, focus: false } : previous?.focus ? previous : null)
+  }
+
+  function chooseStatement(id) {
+    setParserSelection({ id })
+  }
+
+  function chooseEditorLine(line, column) {
+    if (!statements) {
+      setParserSelection({ line, column })
+      return
+    }
+    const item = statementAt(statements, line, column)
+    if (item) chooseStatement(item.id)
+  }
+
   const diagnostics = markRepairs(result?.diagnostics ?? [], result?.remaining_diagnostics ?? [])
   const suggestedSource = result?.suggested_fixed_source
   const suggestedRepairs = result?.suggested_repairs_count ?? 0
   const canApply = current && !running && suggestedRepairs > 0 && suggestedSource !== result.original_source
-  const counts = {
-    lexer: result?.tokens.length,
-    parser: countNodes(result?.ast_tree),
-    semantic: result?.symbol_table.length,
-    tac: result?.tac_ir?.length,
-    fix: diagnostics.filter(issue => issue.repaired).length,
-  }
+  const repairedCount = diagnostics.filter(issue => issue.repaired).length
   const remaining = result?.remaining_diagnostics ?? []
+  const haltedStage = result?.halted_stage
+  const blockedStages = haltedStage === 'Syntax Analysis' ? syntaxDependentStages
+    : haltedStage === 'Semantic Analysis' ? semanticDependentStages : []
   const canRepair = !autoFix && !running && remaining.some(issue =>
     issue.code !== 'API001' && (issue.severity === 'ERROR' || issue.code === 'SEC001'))
 
@@ -158,30 +271,64 @@ export default function App() {
     setShowStudio(true)
   }} />
 
-  return <div className="studio studio-enter">
-    <TopNav home={() => setShowStudio(false)} />
-    <ControlToolbar {...{ samples, sample, loadSample, clear, autoFix, running }} setAutoFix={changeAutoFix}
-      run={runAndShow} issues={diagnostics.length} fixed={counts.fix} ready={Boolean(result)} />
-    <main className="studio-workspace">
-      <Suspense fallback={<section className="panel empty-state" role="status">Loading source editor…</section>}>
-        <CodeEditorPane code={code} setCode={updateSource} onPaste={() => changeAutoFix(false)}
-          language={result?.language}
-          diagnostics={current ? diagnostics : []}
-          selection={selection} run={runAndShow} status={sampleError && code == null ? 'Presets unavailable' : status} />
-      </Suspense>
-      <section className="workspace-inspector" aria-label="Compiler inspector">
-        <InspectorTabs stage={stage} setStage={next => { setSelection(null); setStage(next) }} counts={counts} />
-        <div key={stage} className="workspace-tab-content" role="tabpanel" tabIndex={0}
-          id={`inspector-panel-${stage}`} aria-labelledby={`inspector-tab-${stage}`}>
+  const ExpandIcon = inspectorExpanded ? Minimize2 : Maximize2
+  const [phaseGroup, phaseTitle] = phaseTitles[stage]
+  return <div className="studio studio-enter" data-inspector-expanded={inspectorExpanded}>
+    <div className="studio-chrome" inert={inspectorExpanded}>
+      <TopNav home={() => setShowStudio(false)} />
+      <ControlToolbar {...{ samples, sample, loadSample, clear, autoFix, running }} setAutoFix={changeAutoFix}
+        run={runAndShow} issues={diagnostics.length} fixed={repairedCount} ready={Boolean(result)} />
+    </div>
+    <main className={`studio-workspace${sidebarCollapsed ? ' phase-sidebar-collapsed' : ''}`}>
+      <PhaseSidebar stage={stage} collapsed={sidebarCollapsed} inert={inspectorExpanded} issues={diagnostics.length}
+        onCollapse={() => setSidebarCollapsed(!sidebarCollapsed)} onNavigate={navigateFromSidebar} />
+      <div className="workspace-source" inert={inspectorExpanded}>
+        <Suspense fallback={<section className="panel empty-state" role="status">Loading source editor…</section>}>
+          <CodeEditorPane code={code} setCode={updateSource} onPaste={() => changeAutoFix(false)}
+            onEditorLine={chooseEditorLine}
+            language={result?.language}
+            diagnostics={current ? diagnostics : []}
+            selection={selection} run={runAndShow} status={sampleError && code == null ? 'Presets unavailable' : status} />
+        </Suspense>
+      </div>
+      <div className="workspace-inspector-slot">
+      <section id="workspace-inspector" className={`workspace-inspector${inspectorExpanded ? ' is-expanded' : ''}`}
+        aria-label="Compiler inspector" ref={inspectorRef}>
+        <header className="inspector-toolbar flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-800/80 bg-[#070E12] px-4">
+          <h2 id="active-phase-heading" ref={phaseHeadingRef} tabIndex={-1} className="inspector-phase-heading">
+            <span className="inspector-phase-dot" aria-hidden="true" />
+            {phaseGroup && <><span className="inspector-phase-group">{phaseGroup}</span><span aria-hidden="true">/</span></>}
+            <span className="inspector-phase-title">{phaseTitle}</span>
+          </h2>
+          <button type="button" className="inspector-expand" ref={expandButtonRef} aria-pressed={inspectorExpanded}
+            aria-label={inspectorExpanded ? 'Exit full-screen inspector' : 'Expand inspector to full screen'}
+            aria-keyshortcuts={inspectorExpanded ? 'Escape' : undefined}
+            title={inspectorExpanded ? 'Exit Full Screen (Esc)' : 'Full Screen'}
+            onClick={() => setInspectorExpanded(!inspectorExpanded)}>
+            <ExpandIcon size={16} aria-hidden="true" />
+          </button>
+        </header>
+        <div key={stage} className="workspace-tab-content" role="region" tabIndex={0}
+          id={`inspector-panel-${stage}`} aria-labelledby="active-phase-heading">
+          {blockedStages.includes(stage) ? <CompilationHalt stage={haltedStage}
+            reason={result.halt_reason} diagnostics={remaining} onOpenFix={() => {
+              navigateStage('fix')
+              requestAnimationFrame(() => phaseHeadingRef.current?.focus({ preventScroll: true }))
+            }} /> : <>
           {stage === 'parser' && <Suspense fallback={<section className="panel empty-state" role="status">Loading AST inspector…</section>}>
             <AstGraphCanvas tree={result?.ast_tree} selectLine={selectLine} highlightLine={highlightLine} />
           </Suspense>}
-          {stage === 'lexer' && <TokenVisualizer tokens={result?.tokens ?? []} selectLine={selectLine}
-            highlightLine={highlightLine} />}
-          {stage === 'semantic' && <SemanticPanel symbols={result?.symbol_table ?? []} selectLine={selectLine}
+          {(stage === 'll1' || stage === 'lr1') && <Suspense fallback={<section className="panel empty-state" role="status">Loading parser…</section>}>
+            <ParsingLabView statements={statements} lab={activeStatement} isLR={stage === 'lr1'}
+              sourceCode={code} selection={parserSelection} onStatementChange={chooseStatement} />
+          </Suspense>}
+          {stage === 'lexer' && <TokensView tokens={result?.tokens ?? []} selectToken={selectToken}
+            highlightToken={highlightToken} />}
+          {stage === 'semantic' && <SymbolsView symbols={result?.symbols ?? result?.symbol_table ?? []} selectLine={selectLine}
             highlightLine={highlightLine} />}
           {stage === 'tac' && <TacIrView instructions={result?.tac_ir}
-            optimized={Boolean(result && result.fixed_source !== result.original_source)}
+            optimizedInstructions={result?.optimized_tac} optimizationLog={result?.optimization_log}
+            stats={result?.optimization_stats}
             highlightLine={highlightLine} selectLine={selectLine} />}
           {stage === 'fix' && <DiffFixView sourceCode={code} analyzed={Boolean(result)} lastBuggySession={comparison}
             repairs={applied ? lastBuggySession.diagnostics.length : suggestedRepairs}
@@ -199,8 +346,10 @@ export default function App() {
             <ExecutionTerminal execution={result?.execution_output} running={running}
               onRepair={canRepair ? () => changeAutoFix(true) : undefined} />
           </div>}
+          </>}
         </div>
       </section>
+      </div>
     </main>
   </div>
 }

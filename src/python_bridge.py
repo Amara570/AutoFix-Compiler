@@ -1,6 +1,7 @@
 """Native Python tokens and localized syntax recovery for the studio."""
 
 import ast
+from bisect import bisect_right
 import io
 import keyword
 import re
@@ -21,6 +22,13 @@ def compile_python(source):
     return compile(source, "<autofix>", "exec")
 
 
+def parse_python(source):
+    """Validate Python syntax, including context checks such as return outside a function."""
+    tree = ast.parse(source, filename="<autofix>")
+    compile(tree, "<autofix>", "exec")
+    return tree
+
+
 def tokenize_python(source):
     from .lexer import LexerError, PythonTokenStream, Token
 
@@ -31,23 +39,51 @@ def tokenize_python(source):
         row, column = position
         return min(len(source), starts[row - 1] + column) if row <= len(starts) else len(source)
 
-    try:
-        for item in python_tokens(source):
+    def scan(text, first_row=1, first_column=0, *, fragment=False):
+        def position(location):
+            row, column = location
+            return row + first_row - 1, column + (first_column if row == 1 else 0)
+
+        for item in python_tokens(text):
             if item.type == tokenize.ENDMARKER:
+                continue
+            if fragment and item.type in {tokenize.DEDENT, tokenize.INDENT}:
                 continue
             kind = tokenize.tok_name[item.type]
             if item.type == tokenize.OP or (item.type == tokenize.NAME and keyword.iskeyword(item.string)):
                 kind = _DELIMITERS.get(item.string, item.string)
             elif item.type == tokenize.NAME:
                 kind = "IDENTIFIER"
-            tokens.append(Token(kind, item.string, item.start[0], item.start[1] + 1,
-                                offset(item.start), offset(item.end)))
+            start, end = position(item.start), position(item.end)
+            tokens.append(Token(kind, item.string, start[0], start[1] + 1, offset(start), offset(end)))
+
+    try:
+        scan(source)
     except (SyntaxError, tokenize.TokenError) as error:
         if isinstance(error, SyntaxError):
             errors.append(LexerError(error.msg, error.lineno or 1, error.offset or 1))
         else:
             message, (row, column) = error.args
             errors.append(LexerError(message, row, column + 1))
+        # The native tokenizer stops at some malformed strings and indentation
+        # errors. Continue with line-local tokens for the lexical inspector.
+        resume = tokens[-1].end if tokens else 0
+        row = bisect_right(starts, resume)
+        for index in range(row - 1, len(starts)):
+            line_start = starts[index]
+            line_end = starts[index + 1] if index + 1 < len(starts) else len(source)
+            start = max(line_start, resume)
+            if start >= line_end:
+                continue
+            before = len(tokens)
+            try:
+                scan(source[start:line_end], index + 1, start - line_start, fragment=True)
+            except (SyntaxError, tokenize.TokenError):
+                invalid = tokens[-1].end if len(tokens) > before else start
+                remainder = source[invalid:line_end].rstrip("\n")
+                if remainder:
+                    tokens.append(Token("ERRORTOKEN", remainder, index + 1,
+                                        invalid - line_start + 1, invalid, invalid + len(remainder)))
     tokens.append(Token("EOF", None, len(starts), len(source) - starts[-1] + 1,
                         len(source), len(source)))
     return PythonTokenStream(tokens, source), errors
@@ -201,7 +237,7 @@ def recover_python(source):
     seen = {source}
     for _ in range(_MAX_SYNTAX_EDITS + 1):
         try:
-            return ast.parse(candidate), candidate, diagnostics
+            return parse_python(candidate), candidate, diagnostics
         except SyntaxError as error:
             row, column = error.lineno or 1, error.offset or 1
             edits = _syntax_edits(candidate, lines, error)
@@ -212,7 +248,7 @@ def recover_python(source):
                 if updated in seen:
                     continue
                 try:
-                    ast.parse(updated)
+                    parse_python(updated)
                 except SyntaxError as following:
                     if (following.lineno or 0) < row or (
                         following.lineno == row and following.msg == error.msg and following.offset == error.offset

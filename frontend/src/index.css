@@ -320,3 +320,140 @@
   .landing-hero, .hero-launch, .hero-sample, .landing-inspect-card::before, .landing-inspect-card::after, .open-stage { transition: none; }
 }
 
+.sim-tape-card { padding: 7px 8px 6px; }
+.sim-tape-card h3 span, .sim-depth { margin-left: auto; color: #8eadaa; font: 10px var(--mono); }
+.sim-depth { white-space: nowrap; }
+.sim-tape { position: relative; margin: 6px 20px 16px; }
+.sim-tape-viewport {
+  position: relative;
+  height: 38px;
+  overflow: hidden;
+  border: 1px solid #2dd4bf28;
+  border-radius: 7px;
+  background: #050b0e;
+}
+.sim-tape-track { position: relative; height: 100%; transition: transform 300ms ease-out; }
+.sim-token-slot { position: absolute; top: 0; height: 100%; padding: 4px 2px; }
+.sim-token {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 100%;
+  min-width: 0;
+  border: 1px solid #334155;
+  border-radius: 5px;
+  background: #111d24;
+  color: #d5e3e7;
+  font: 600 11px var(--mono);
+  transition: background 220ms ease, color 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
+}
+.sim-token span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sim-consumed .sim-token { border-color: #33415572; background: #081014; color: #829898; }
+.sim-consumed .sim-token span { text-decoration: line-through; }
+.sim-token small { color: #5eaa9a; font-size: 9px; }
+.sim-token-slot[aria-current] .sim-token {
+  border-color: #34d399;
+  background: #10b98126;
+  color: #b7fbe5;
+  box-shadow: 0 0 15px #10b98140;
+}
+.sim-lookahead {
+  position: absolute;
+  top: calc(100% + 3px);
+  transform: translateX(-50%);
+  color: #2dd4bf;
+  text-shadow: 0 0 9px #10b981;
+  white-space: nowrap;
+  font: 700 9px var(--mono);
+  transition: left 300ms ease-out;
+}
+
+.sim-stack-shell { position: relative; flex: 1; min-height: 0; }
+.sim-stack > .sim-stack-item { animation: stackPushDrop 300ms ease-out both; }
+.sim-stack > .sim-stack-item.sim-merge {
+  animation: stackPushDrop 300ms ease-out both, stackReducePulse 340ms ease-out;
+}
+.sim-stack > .sim-stack-item.sim-handle { animation: stackReducePulse 340ms ease-out; }
+.sim-stack .sim-handle { border-color: #fbbf2480; background: #fbbf2414; }
+.sim-reducing {
+  padding: 2px 4px;
+  border: 1px solid #fbbf2460;
+  border-radius: 4px;
+  background: #251e12;
+  color: #fcd38d;
+  font: 700 8px var(--mono);
+}
+.sim-stack-item .sim-top {
+  padding: 2px 4px;
+  border: 1px solid #10b98166;
+  border-radius: 999px;
+  background: #10b9811a;
+}
+.sim-stack-exits { position: absolute; inset: 0; overflow: hidden; margin: 0; padding: 0; pointer-events: none; }
+.sim-stack-exits .sim-stack-exit {
+  position: absolute;
+  inset-inline: 9px;
+  list-style: none;
+  animation: stackPopLift 240ms ease-in both;
+}
+@keyframes stackPushDrop {
+  from { opacity: 0; transform: translateY(-13px) scale(.97); box-shadow: 0 0 0 2px #2dd4bf85; }
+  to { opacity: 1; transform: none; box-shadow: none; }
+}
+@keyframes stackPopLift {
+  from { opacity: .78; transform: none; }
+  to { opacity: 0; transform: translateY(-13px) scale(.94); }
+}
+@keyframes stackReducePulse {
+  0% { box-shadow: inset 0 0 14px #fbbf2470, 0 0 9px #10b98160; }
+  100% { box-shadow: none; }
+}
+
+.sim-tree-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 3px; }
+.sim-tree-header button { padding: 2px 5px; font-size: 10px; }
+.sim-svg-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid #2dd4bf1c;
+  border-radius: 5px;
+  background: radial-gradient(circle, #2dd4bf29 1px, transparent 1px) 0 0 / 12px 12px, #050b0e;
+}
+.sim-svg-viewport p { padding-inline: 5px; }
+.sim-svg-viewport svg { position: absolute; inset: 0; display: block; }
+.sim-svg-camera, .sim-svg-node { transition: transform 300ms ease-out; }
+.sim-svg-edge {
+  fill: none;
+  stroke-width: 1.5;
+  transition: d 300ms ease-out, stroke 300ms ease-out;
+}
+.sim-svg-edge-new { stroke-width: 2; filter: drop-shadow(0 0 3px #10b98188); animation: parseBranchFade 300ms ease-out; }
+.sim-svg-node { cursor: pointer; animation: parseBranchFade 300ms ease-out; outline: none; }
+.sim-svg-node rect { fill: #0e3028; stroke: #10b981a0; transition: fill 300ms ease, stroke 300ms ease; }
+.sim-svg-node text { fill: #abf7da; font: 600 11px var(--mono); pointer-events: none; }
+.sim-svg-terminal rect { fill: #12303b; stroke: #67e8f980; }
+.sim-svg-terminal text { fill: #bfedf7; }
+.sim-svg-node[data-active="true"] rect { fill: #145443; stroke: #34d399; filter: drop-shadow(0 0 4px #10b981); }
+.sim-svg-node:focus-visible rect, .sim-svg-node[aria-pressed="true"] rect { stroke: #2dd4bf; stroke-width: 2; }
+.sim-tree-selection { overflow: hidden; color: #a6b8b9; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.sim-tree-selection code { color: #2dd4bf; }
+@keyframes parseBranchFade { from { opacity: .2; } to { opacity: 1; } }
+
+.sim-lookup summary { color: #2dd4bf; cursor: pointer; font-size: 12px; font-weight: 650; }
+.sim-lookup-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 6px; margin-top: 6px; }
+.parsing-table-scroll .sim-lookup-axis { background: #10b9811c; color: #99f6e4; }
+.parsing-table-scroll .sim-lookup-cell { background: #10b98140; color: #a7f3d0; box-shadow: inset 0 0 0 1px #34d399; }
+.sim-speed { color-scheme: dark; cursor: pointer; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sim-tape-track, .sim-token, .sim-lookahead, .sim-svg-camera, .sim-svg-edge, .sim-svg-node, .sim-svg-node rect {
+    animation: none;
+    transition: none;
+  }
+  .sim-stack > .sim-stack-item, .sim-stack > .sim-stack-item.sim-merge, .sim-stack > .sim-stack-item.sim-handle {
+    animation: none;
+    transition: none;
+  }
+}

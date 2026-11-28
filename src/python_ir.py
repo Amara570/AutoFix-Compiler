@@ -21,9 +21,22 @@ class PythonIRGenerator(IRGenerator):
         self._instructions = []
         self._lines = line_map or {}
         self._next_temp = self._next_label = 0
-        self._names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
-        self._names.update(node.name for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)))
-        self._names.update(node.arg for node in ast.walk(tree) if isinstance(node, ast.arg))
+        self._temporaries = set()
+        self._names = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name):
+                self._names.add(node.id)
+            elif isinstance(node, ast.arg):
+                self._names.add(node.arg)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef,
+                                   ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
+                self._names.add(node.name)
+            elif isinstance(node, ast.alias):
+                self._names.add(node.asname or node.name.split(".")[0])
+            elif isinstance(node, ast.MatchMapping) and node.rest:
+                self._names.add(node.rest)
+            elif isinstance(node, (ast.Global, ast.Nonlocal)):
+                self._names.update(node.names)
         self._loops = []
         self._block(tree.body)
         return [asdict(row) for row in self._instructions]
