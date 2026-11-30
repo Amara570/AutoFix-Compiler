@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: autofix-compiler-studio
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && cd frontend && npm install && npm run build
+    startCommand: python server.py

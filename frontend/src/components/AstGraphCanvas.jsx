@@ -98,7 +98,7 @@ function reducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-export default function AstGraphCanvas({ tree, selectLine, highlightLine }) {
+export default function AstGraphCanvas({ tree, selectLine, highlightLine, theme }) {
   const [direction, setDirection] = useState('LR')
   const [mode, setMode] = useState('graph')
   const [entrance, setEntrance] = useState(0)
@@ -206,7 +206,7 @@ export default function AstGraphCanvas({ tree, selectLine, highlightLine }) {
     </div>
     {tree ? <div className={`ast-views ${mode}`}>
       {showGraph && <div className="graph-area"><ReactFlow
-      colorMode="dark" nodes={nodes} edges={edges} onNodesChange={moveNodes}
+      colorMode={theme} nodes={nodes} edges={edges} onNodesChange={moveNodes}
       nodeTypes={nodeTypes} onInit={instance => { flow.current = instance }}
       onNodeMouseEnter={(_, item) => { setHovered(item.id); highlightLine(item.data.line) }}
       onNodeMouseLeave={() => { setHovered(null); highlightLine(selected ? graph.items.get(selected)?.line : null) }}
@@ -214,8 +214,8 @@ export default function AstGraphCanvas({ tree, selectLine, highlightLine }) {
       onPaneClick={() => { setSelected(null); highlightLine(null) }}
       nodesConnectable={false} elementsSelectable={false}
       minZoom={.08} maxZoom={2} fitView fitViewOptions={{ padding: .18, maxZoom: 1 }}>
-      <Background gap={20} size={1} color="#1E3A3A" bgColor="#050B0E" />
-      <MiniMap pannable zoomable bgColor="#050B0E" maskColor="#0F1A2099" nodeColor={item => minimapColors[item.data.severity] ?? '#10B981'} />
+      <Background gap={20} size={1} color="var(--graph-grid)" bgColor="var(--graph-canvas)" />
+      <MiniMap pannable zoomable bgColor="var(--graph-canvas)" maskColor="var(--graph-mask)" nodeColor={item => minimapColors[item.data.severity] ?? 'var(--emerald)'} />
       <Controls showInteractive={false} />
       </ReactFlow></div>}
       {showText && <div className="ast-text-tree" aria-label="Collapsible AST"><TreeBranch key={tree.id} item={tree} depth={0} selectLine={selectLine} /></div>}

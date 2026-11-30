@@ -1,3 +1,70 @@
+:root {
+  color-scheme: light;
+  --canvas: #F8FAFC;
+  --panel: #FFFFFF;
+  --surface: #F1F5F9;
+  --border: #E2E8F0;
+  --border-strong: #CBD5E1;
+  --ink: #0F172A;
+  --secondary: #334155;
+  --muted: #64748B;
+  --emerald: #059669;
+  --emerald-tint: #ECFDF5;
+  --emerald-border: #A7F3D0;
+  --teal: #0D9488;
+  --emerald-text: #065F46;
+  --teal-text: #115E59;
+  --warning-text: #854D0E;
+  --warning-tint: #FFFBEB;
+  --error-text: #9F1239;
+  --error-tint: #FFF1F2;
+  --graph-canvas: var(--canvas);
+  --graph-grid: var(--border-strong);
+  --graph-mask: #E2E8F099;
+  --parse-edge: var(--muted);
+  --mono: "JetBrains Mono", Consolas, monospace;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #050B0E;
+  --panel: #0A1216;
+  --surface: #0F1A20;
+  --border: #16262E;
+  --border-strong: #334155;
+  --ink: #E7F2EF;
+  --secondary: #B3CCC8;
+  --muted: #A6B8B9;
+  --emerald: #10B981;
+  --emerald-tint: #153B35;
+  --emerald-border: #235B51;
+  --teal: #2DD4BF;
+  --emerald-text: #A7F3D0;
+  --teal-text: #99F6E4;
+  --warning-text: #F9CA78;
+  --warning-tint: #3B2E20;
+  --error-text: #FFA8B8;
+  --error-tint: #442133;
+  --graph-grid: #1E3A3A;
+  --graph-mask: #0F1A2099;
+  --parse-edge: #334155;
+}
+
+.studio .theme-toggle {
+  min-height: 29px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--emerald-tint);
+  border-color: var(--emerald-border);
+  color: var(--emerald-text);
+}
+
+@media (max-width: 420px) {
+  .studio-nav .brand { gap: 5px; }
+  .studio-nav .studio-nav-actions { gap: 4px; }
+  .studio-nav { gap: 6px; }
+}
+
 .graph-area .react-flow__node {
   transition: transform 450ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -456,4 +523,166 @@
     animation: none;
     transition: none;
   }
+}
+
+:root:not([data-theme="dark"]) {
+  .studio-enter, .landing { background: var(--canvas); }
+  .studio-nav, .workspace-inspector, .workspace-inspector.is-expanded,
+  .studio .editor-pane, .parsing-card, .parsing-table-scroll, .sim-card,
+  .tac-compare-card, .tac-optimizer-log, .grammar-dialog {
+    background: var(--panel);
+  }
+
+  .control-toolbar, .phase-sidebar, .phase-sidebar-header, .studio .source-heading,
+  .parsing-lab button, .sim-header, .sim-expression, .sim-stack-scroll,
+  .sim-stack-item .sim-symbol, .sim-decision .parsing-action, .token-filters,
+  .token-table thead, .tac-view-modes button, .grammar-dialog .panel-heading,
+  .grammar-card {
+    background: var(--surface);
+  }
+
+  .parsing-lab, .tac-optimizer-body, .terminal-shell { background: var(--panel); }
+  .phase-sidebar, .phase-sidebar-header, .phase-nested, .phase-quick-links,
+  .parsing-card, .parsing-lab button, .parsing-progress, .parsing-table-scroll,
+  .parsing-table-scroll th, .parsing-table-scroll td, .sim-header, .sim-card,
+  .sim-expression, .sim-tape-viewport, .sim-svg-viewport, .tac-compare-card,
+  .tac-compare-card > header, .tac-optimizer-log, .tac-instructions li,
+  .tac-optimizer-log h3, .tac-optimizer-log li, .tac-view-modes button,
+  .grammar-dialog {
+    border-color: var(--border);
+  }
+
+  .phase-link, .stage-count, .language-chip { color: var(--secondary); }
+  .phase-sidebar-header h2, .phase-collapse, .inspector-expand, .phase-link svg,
+  .phase-analyzer:has(.phase-link[aria-current=page]) > .phase-disclosure,
+  .panel-heading h2 svg, .ast-card span, .tree-type, .tree-type.AssignNode,
+  .tree-type.BinOpNode, .line-link, .parsing-lab :is(h2, h3, h4),
+  .parsing-progress, .parsing-grammar span, .parsing-stack-label, .parsing-table-scroll caption,
+  .parsing-table-scroll thead th, .parsing-action-shift, .sim-stack-item .sim-top,
+  .sim-formula svg, .sim-history summary, .sim-lookahead, .sim-tree-selection code,
+  .sim-lookup summary, .tac-compare-card h3, .tac-optimizer-log h3, .tac-log-transform,
+  .tac-operator, .brand h1 span, .grammar-trigger svg, .grammar-columns h3 code {
+    color: var(--teal-text);
+  }
+
+  .editor-sync, .terminal-status.exit-success, .terminal-shell pre, .tree-type.Program,
+  .tree-type.LiteralNode, .tree-field, .sim-expression, .sim-rule, .sim-stack-item,
+  .sim-token small, .tac-metrics, .tac-change-badge, .tac-log-heading, .tac-literal,
+  .tac-temp, .tac-repaired, .grammar-card pre, .parsing-action-accept,
+  .parsing-trace .parsing-active-row th {
+    color: var(--emerald-text);
+  }
+
+  .phase-link:hover, .phase-link[aria-current=page], .phase-collapse:hover,
+  .inspector-expand:is(:hover, [aria-pressed=true]), .segmented button[aria-pressed=true],
+  .parsing-lab button:is([aria-pressed=true], [aria-expanded=true], :hover:not(:disabled)),
+  .parsing-table-scroll thead th, .parsing-trace .parsing-active-row, .sim-rule,
+  .sim-token-slot[aria-current] .sim-token, .sim-stack-item .sim-top, .sim-stack-item,
+  .tac-view-modes button:is([aria-pressed=true], :hover), .tac-metrics, .tac-change-badge {
+    background: var(--emerald-tint);
+    border-color: var(--emerald-border);
+    color: var(--emerald-text);
+  }
+
+  .badge.repaired, .badge.symbol-known, .token-chip:is(.identifier, .literal, .keyword),
+  .source-block.repaired h3, .parsing-table-scroll :is(.sim-lookup-axis, .sim-lookup-cell) {
+    background: var(--emerald-tint);
+    border-color: var(--emerald-border);
+    color: var(--emerald-text);
+  }
+
+  .parsing-table-scroll .sim-lookup-cell { background: #D1FAE5; box-shadow: inset 0 0 0 1px var(--emerald); }
+  .sim-token-slot[aria-current] .sim-token { border-color: var(--emerald); }
+  .sim-tree-selection, .sim-tape-card h3 span, .sim-depth { color: var(--muted); }
+  .sim-token, .sim-consumed .sim-token, .sim-stack-item.sim-base, .tac-change-badge.tac-removed {
+    background: var(--surface);
+    border-color: var(--border-strong);
+    color: var(--secondary);
+  }
+  .sim-consumed .sim-token { color: var(--muted); }
+  .sim-stack-item.sim-terminal {
+    background: #ECFEFF;
+    border-color: #A5F3FC;
+    color: #155E75;
+  }
+  .sim-stack .sim-handle, .sim-reducing, .phase-issue-badge,
+  .ast-card.warning, .badge.warning, .badge.symbol-unknown, .token-chip.operator {
+    background: var(--warning-tint);
+    border-color: #FCD34D;
+    color: var(--warning-text);
+  }
+  .tree-value, .parsing-action-expand, .parsing-action-reduce { color: var(--warning-text); }
+  .parsing-action-match { color: #155E75; }
+  .terminal-status.exit-failure, .terminal-error-banner pre, .parsing-action-error { color: var(--error-text); }
+  .ast-card.error, .terminal-error-banner, .badge.error, .badge.symbol-uninitialized, .source-block.original h3 {
+    background: var(--error-tint);
+    border-color: #FDA4AF;
+    color: var(--error-text);
+  }
+
+  .sim-statement-select, .sim-speed { color-scheme: light; }
+  .sim-tape-viewport { background: var(--canvas); }
+  .sim-svg-viewport {
+    background: radial-gradient(circle, var(--graph-grid) 1px, transparent 1px) 0 0 / 12px 12px, var(--canvas);
+  }
+  .sim-svg-node rect { fill: var(--emerald-tint); stroke: var(--emerald); }
+  .sim-svg-node text { fill: var(--emerald-text); }
+  .sim-svg-terminal rect { fill: #ECFEFF; stroke: #0891B2; }
+  .sim-svg-terminal text { fill: #155E75; }
+  .sim-svg-node[data-active=true] rect { fill: #D1FAE5; stroke: var(--emerald); filter: none; }
+  .sim-svg-node:is(:focus-visible, [aria-pressed=true]) rect { stroke: var(--teal-text); }
+  .sim-lookahead, .sim-stack-item .sim-top { text-shadow: none; }
+  .tac-label { color: #5B21B6; }
+
+  .studio :is(.finding, .token-chip, .ast-card),
+  .studio .button:not(.primary) {
+    box-shadow: 0 1px 3px #0F172A14;
+  }
+  .studio .panel-heading { box-shadow: none; }
+  .inspector-phase-heading { color: var(--muted); }
+  .inspector-phase-title { color: var(--ink); }
+  .studio :is(.finding, .token-chip):hover,
+  .studio .button:not(.primary):not(:disabled):hover {
+    box-shadow: 0 3px 9px #0F172A1F;
+  }
+  .studio .button.apply-fix-disabled { background: var(--surface); color: var(--muted); }
+  .studio .graph-area .ast-card { background-image: none; }
+  .studio .graph-area .ast-card:hover { box-shadow: 0 3px 10px #05966933; }
+  .studio .graph-area .ast-card.ast-card-building { box-shadow: 0 0 0 2px var(--emerald); }
+  .graph-area .react-flow__edge.animated .react-flow__edge-path { filter: none; }
+  .graph-area .react-flow__edge.animated.ast-edge-highlighted .react-flow__edge-path { stroke: var(--emerald); }
+  .grammar-dialog { box-shadow: 0 24px 80px #0F172A40; }
+  .grammar-dialog::backdrop { background: #0F172A66; }
+
+  .hero-copy h1, .landing-demo-header h2, .showcase-card strong, .landing-footer strong { color: var(--ink); }
+  .hero-copy h1 span { background: linear-gradient(110deg, var(--emerald-text), var(--teal)) text; }
+  .landing-nav .brand strong span, .landing-github:hover, .landing-github:focus-visible,
+  .demo-operator, .landing-demo-play:hover { color: var(--teal-text); }
+  .hero-badge, .landing-nav .brand-icon, .landing-demo-icon, .showcase-icon, .showcase-stage-badge,
+  .landing-demo-mode, .demo-string, .demo-line-check, .demo-verified,
+  .showcase-card:is(:hover, :focus-visible) .showcase-stage-badge,
+  .landing-demo-steps button:is(:hover, [aria-pressed=true]) { color: var(--emerald-text); }
+  .hero-badge, .landing-nav .brand-icon, .landing-demo-icon, .showcase-icon, .showcase-stage-badge,
+  .showcase-card:is(:hover, :focus-visible) .showcase-stage-badge,
+  .landing-demo-steps button:is(:hover, [aria-pressed=true]) {
+    background: var(--emerald-tint);
+    border-color: var(--emerald-border);
+  }
+  .hero-sample, .landing-github, .landing-demo-play, .landing-demo-meta,
+  .landing-demo-status, .landing-demo-steps button, .landing-demo-screen {
+    background: var(--panel);
+    border-color: var(--border);
+    color: var(--secondary);
+  }
+  .landing-demo-header div > span, .demo-line-number, .landing-footer { color: var(--muted); }
+  .landing-demo {
+    background: var(--surface);
+    border-color: var(--border);
+    box-shadow: 0 15px 35px #0F172A1F;
+  }
+  .landing-demo-screen li { color: var(--ink); }
+  .landing-demo-screen li + li { border-color: var(--border); }
+  .demo-rule, .demo-number, [data-phase="0"] .landing-demo-mode { color: var(--warning-text); }
+  .demo-rule-security { color: var(--error-text); }
+  .demo-verified { text-shadow: none; }
 }

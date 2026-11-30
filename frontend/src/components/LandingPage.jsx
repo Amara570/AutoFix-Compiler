@@ -33,15 +33,15 @@ const demoLines = [
 ]
 const repository = 'https://github.com/Amara570/AutoFix-Compiler'
 const inspectCard = 'landing-inspect-card group relative h-full w-full cursor-pointer overflow-hidden text-left transition-all duration-300 hover:-translate-y-1.5 hover:border-emerald-400/60 hover:shadow-[0_12px_35px_rgba(16,185,129,0.18)] motion-reduce:transform-none motion-reduce:transition-none'
-const inspectIcon = 'transition-all duration-300 group-hover:scale-110 group-hover:bg-emerald-500/20 group-hover:text-emerald-300 motion-reduce:transform-none motion-reduce:transition-none'
+const inspectIcon = 'transition-all duration-300 group-hover:scale-110 group-hover:bg-emerald-500/20 group-hover:text-emerald-800 dark:group-hover:text-emerald-300 motion-reduce:transform-none motion-reduce:transition-none'
 
 function SectionIntro({ id, eyebrow, title, subtitle, tone }) {
   return <header className="mx-auto mb-10 max-w-2xl text-center">
     <span className={`inline-flex rounded-full border px-3 py-1 text-[10px] font-semibold tracking-[.16em] ${tone}`}>
       {eyebrow}
     </span>
-    <h2 id={id} className="mt-3 text-3xl font-extrabold tracking-tight text-white sm:text-4xl">{title}</h2>
-    <p className="mt-2 text-sm text-slate-400 sm:text-base">{subtitle}</p>
+    <h2 id={id} className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">{title}</h2>
+    <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 sm:text-base">{subtitle}</p>
   </header>
 }
 
@@ -129,7 +129,7 @@ export default function LandingPage({ open }) {
             Visualize, Analyze{' '}<br className="hidden lg:block" />
             &amp; <span>Auto-Heal Code</span>{' '}<br className="hidden lg:block" />at Compile Time
           </h1>
-          <p className="max-w-xl text-sm leading-relaxed text-slate-400 sm:text-base sm:leading-relaxed">
+          <p className="max-w-xl text-sm leading-relaxed text-slate-600 dark:text-slate-400 sm:text-base sm:leading-relaxed">
             Follow your source through six compiler stages, from tokens and syntax trees to AI-assisted repairs and runnable Python.
           </p>
           <div className="landing-hero-actions">
@@ -146,20 +146,20 @@ export default function LandingPage({ open }) {
     <section className="hero-showcase" aria-labelledby="pipeline-title">
       <SectionIntro id="pipeline-title" eyebrow="ARCHITECTURE" title="Compiler Pipeline"
         subtitle="Six deterministic and AI-assisted stages from raw source to verified execution."
-        tone="border-emerald-500/30 bg-emerald-500/10 text-emerald-300" />
+        tone="border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300" />
       <div className="relative grid auto-rows-fr grid-cols-1 gap-4 pt-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 xl:pt-[26px]">
         <div className="pipeline-track hidden xl:block" aria-hidden="true" />
         {stages.map(({ id, title, badge, icon: Icon, detail }, index) => <div className="pipeline-stage" key={id}
           style={{ '--stage-delay': `${300 + index * 65}ms` }}>
           <button type="button" onClick={() => open(id)} onPointerMove={moveSpotlight}
-            className={`${inspectCard} showcase-card flex flex-col justify-between gap-2 rounded-lg border border-[#25413b] bg-[#081014] p-3`}>
+            className={`${inspectCard} showcase-card flex flex-col justify-between gap-2 rounded-lg border border-emerald-200 dark:border-[#25413b] bg-slate-100 dark:bg-[#081014] p-3`}>
             <span className="showcase-stage-meta">
               <span className={`showcase-icon ${inspectIcon}`}><Icon size={16} aria-hidden="true" /></span>
               <span className="showcase-stage-badge">{badge}</span>
             </span>
             <strong>{title}</strong>
-            <span className="text-xs leading-snug text-slate-400">{detail}</span>
-            <span aria-hidden="true" className="open-stage mt-1 text-[11px] font-semibold text-emerald-300 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+            <span className="text-xs leading-snug text-slate-600 dark:text-slate-400">{detail}</span>
+            <span aria-hidden="true" className="open-stage mt-1 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
               Open Stage →
             </span>
           </button>
@@ -169,20 +169,20 @@ export default function LandingPage({ open }) {
     <section className="hero-showcase" aria-labelledby="capabilities-title">
       <SectionIntro id="capabilities-title" eyebrow="STUDIO FEATURES" title="Engine Capabilities"
         subtitle="Built for deep compiler inspection, static security analysis, and automated repair."
-        tone="border-teal-500/30 bg-teal-500/10 text-teal-300" />
+        tone="border-teal-500/30 bg-teal-500/10 text-teal-800 dark:text-teal-300" />
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
         {capabilities.map(({ id, title, icon: Icon, detail }) => <button key={id} type="button"
           onClick={() => open(id)} onPointerMove={moveSpotlight}
-          className={`${inspectCard} flex flex-col items-start rounded-xl border border-slate-800/80 bg-[#081014]/90 p-5`}>
-          <span className={`mb-3 inline-flex rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2 text-emerald-300 ${inspectIcon}`}>
+          className={`${inspectCard} flex flex-col items-start rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#081014]/90 p-5`}>
+          <span className={`mb-3 inline-flex rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2 text-emerald-800 dark:text-emerald-300 ${inspectIcon}`}>
             <Icon size={18} aria-hidden="true" />
           </span>
-          <strong className="text-sm font-bold text-slate-100">{title}</strong>
-          <span className="mt-2 text-sm leading-relaxed text-slate-400">{detail}</span>
+          <strong className="text-sm font-bold text-slate-900 dark:text-slate-100">{title}</strong>
+          <span className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">{detail}</span>
         </button>)}
       </div>
     </section>
-    <footer className="landing-footer border-t border-slate-800/80 bg-slate-950/60 px-6 py-6 backdrop-blur-md">
+    <footer className="landing-footer border-t border-slate-200 dark:border-slate-800/80 bg-slate-100 dark:bg-slate-950/60 px-6 py-6 backdrop-blur-md">
       <div className="landing-footer-content flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
         <div><strong>AutoFix Compiler</strong><p>Static Analysis &amp; AI-Assisted Code Repair Engine</p></div>
         <div className="ml-auto flex shrink-0 items-center gap-3">

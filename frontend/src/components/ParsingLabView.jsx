@@ -280,7 +280,7 @@ function ParseTree({ roots, activeId, step, isLR, terminals }) {
               const path = `M ${parent.x} ${parent.y} C ${parent.x} ${middle}, ${child.x} ${middle}, ${child.x} ${child.y}`
               const fresh = (isLR ? parent.node : child.node).addedAt === step
               return <path key={child.node.id} d={path} className={`sim-svg-edge ${fresh ? 'sim-svg-edge-new' : ''}`}
-                style={{ d: `path("${path}")` }} stroke={fresh ? '#10B981' : '#334155'} />
+                style={{ d: `path("${path}")` }} stroke={fresh ? 'var(--emerald)' : 'var(--parse-edge)'} />
             })}
             {layout.nodes.map(({ node, x: left, y: top, width }) => {
               const active = node.id === activeId
@@ -420,9 +420,9 @@ function Grammar({ rules, numbered, activeRule }) {
     {rules.map((rule, index) => <li key={`${index}-${rule}`} ref={rule === activeRule ? active : null}
       aria-current={rule === activeRule ? 'step' : undefined}
       className={`rounded border px-2 py-1 transition-colors [overflow-wrap:anywhere] ${rule === activeRule
-        ? 'border-emerald-400/60 bg-emerald-500/[.15] text-emerald-100 shadow-[inset_0_0_12px_#10b98130]'
-        : 'border-transparent text-slate-300'}`}>
-      <span className="mr-2 text-teal-300">{numbered ? `r${index}` : `${index + 1}.`}</span>{rule}
+        ? 'border-emerald-400/60 bg-emerald-500/[.15] text-emerald-900 dark:text-emerald-100 shadow-[inset_0_0_12px_#10b98130]'
+        : 'border-transparent text-slate-700 dark:text-slate-300'}`}>
+      <span className="mr-2 text-teal-800 dark:text-teal-300">{numbered ? `r${index}` : `${index + 1}.`}</span>{rule}
     </li>)}
   </ol>
 }
@@ -568,8 +568,8 @@ function CustomGrammarForm({ isLR, onResult }) {
     }
   }
 
-  const field = 'w-full rounded-md border border-teal-400/25 bg-[#050B0E] px-2 py-1.5 font-mono text-xs text-slate-100'
-  const label = 'grid min-w-0 gap-1 text-xs font-medium text-teal-200'
+  const field = 'w-full rounded-md border border-teal-400/25 bg-white dark:bg-[#050B0E] px-2 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100'
+  const label = 'grid min-w-0 gap-1 text-xs font-medium text-teal-800 dark:text-teal-200'
   return <form className="sim-card grid gap-2" onSubmit={parse}>
     <label className={label}>
       Grammar sample
@@ -588,17 +588,17 @@ function CustomGrammarForm({ isLR, onResult }) {
       <input className={field} value={input} maxLength={4096} spellCheck={false}
         onChange={event => { setInput(event.target.value); setSample(''); clearResult() }} />
     </label>
-    <button className="justify-self-start !border-emerald-400/60 !bg-emerald-500/[.15] font-semibold !text-emerald-200"
+    <button className="justify-self-start !border-emerald-400/60 !bg-emerald-500/[.15] font-semibold !text-emerald-800 dark:!text-emerald-200"
       type="submit" disabled={busy || !grammar.trim()}>{busy ? 'Parsing…' : 'Parse Grammar & Input'}</button>
-    {error && <div role="alert" className="rounded border border-rose-400/40 bg-rose-950/30 p-2 text-xs text-rose-200">
+    {error && <div role="alert" className="rounded border border-rose-400/40 bg-rose-50 dark:bg-rose-950/30 p-2 text-xs text-rose-900 dark:text-rose-200">
       REJECTED ✗ — {error}
     </div>}
   </form>
 }
 
 function GrammarVerdict({ lab }) {
-  const tone = lab.accepted ? 'border-emerald-400/[.45] bg-emerald-950/40 text-emerald-200'
-    : 'border-amber-400/[.45] bg-amber-950/40 text-amber-200'
+  const tone = lab.accepted ? 'border-emerald-400/[.45] bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200'
+    : 'border-amber-400/[.45] bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200'
   return <div role="status" className={`rounded-lg border px-3 py-2 text-xs ${tone}`}>
     <strong>{lab.accepted ? 'ACCEPTED ✓' : 'REJECTED ✗'}</strong> — {lab.status_message}
     {!!lab.conflicts.length && <ul className="mt-2 space-y-1 font-mono [overflow-wrap:anywhere]">

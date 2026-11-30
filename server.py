@@ -11,6 +11,7 @@ import subprocess
 import sys
 from threading import BoundedSemaphore
 
+import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -31,6 +32,7 @@ from src.tac_optimizer import optimize_tac
 
 ROOT = Path(__file__).resolve().parent
 FRONTEND = ROOT / "frontend" / "dist"
+PORT = int(os.environ.get("PORT", 8000))
 SAMPLES = (
     ("all_bugs", "All Bugs & Security Showcase", "showcase.af", "buggy_test.af"),
     ("divide_by_zero", "Divide by Zero Error", "divide_by_zero.af", "divide_by_zero.af"),
@@ -44,7 +46,7 @@ EXECUTION_SLOTS = BoundedSemaphore(4)
 app = FastAPI(title="AutoFix Compiler")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=["*"],
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
@@ -404,3 +406,23 @@ def compile_program(request: CompileRequest):
         result["remaining_diagnostics"].append(issue)
         return _report_compile_failure(result, request.run_output)
     return result
+
+
+@app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+def frontend_fallback(path: str):
+    if path.partition("/")[0] in {"api", "assets"}:
+        raise HTTPException(status_code=404)
+
+    built_index = FRONTEND / "index.html"
+    asset = (FRONTEND / path).resolve()
+    if asset.is_relative_to(FRONTEND.resolve()) and asset.is_file():
+        return FileResponse(asset)
+    if built_index.is_file():
+        return FileResponse(built_index)
+    if not path:
+        return index()
+    raise HTTPException(status_code=404)
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="0.0.0.0", port=PORT)

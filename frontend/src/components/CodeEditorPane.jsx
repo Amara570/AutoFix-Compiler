@@ -9,7 +9,7 @@ import { FileCode2, Radio } from 'lucide-react'
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() }
 loader.config({ monaco })
-monaco.editor.defineTheme('autofix-carbon', {
+monaco.editor.defineTheme('vs-dark', {
   base: 'vs-dark',
   inherit: true,
   rules: [
@@ -61,7 +61,7 @@ function detectLanguage(code) {
     ? 'python' : 'autofix'
 }
 
-export default function CodeEditorPane({ code, setCode, onPaste, onEditorLine, language, diagnostics, selection, run, status }) {
+export default function CodeEditorPane({ code, setCode, onPaste, onEditorLine, language, diagnostics, selection, run, status, theme }) {
   const editorLanguage = language ?? detectLanguage(code ?? '')
   const [editor, setEditor] = useState(null)
   const highlights = useRef(null)
@@ -149,7 +149,7 @@ export default function CodeEditorPane({ code, setCode, onPaste, onEditorLine, l
       <h2><FileCode2 size={16} />Source Editor</h2>
       <span className="editor-sync"><Radio size={13} />{editorLanguage === 'python' ? 'Python' : 'AutoFix'} Mode • Live Sync {status === 'Ready' ? 'Active' : status}</span>
     </header>
-    <div className="editor-area"><Editor height="100%" theme="autofix-carbon" language={editorLanguage} value={code ?? ''}
+    <div className="editor-area"><Editor height="100%" theme={theme} language={editorLanguage} value={code ?? ''}
       onMount={mount}
       options={{ ariaLabel: 'AutoFix source code', fontFamily: 'JetBrains Mono, Consolas, monospace',
         fontSize: 14, lineHeight: 24, minimap: { enabled: false }, padding: { top: 16 },

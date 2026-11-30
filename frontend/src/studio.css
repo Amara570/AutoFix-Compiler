@@ -3,7 +3,6 @@
 @tailwind components;
 @tailwind utilities;
 
-:root{color-scheme:dark;--canvas:#050B0E;--panel:#0A1216;--surface:#0F1A20;--emerald:#10B981;--border:#16262E;--ink:#E7F2EF;--muted:#A6B8B9;--teal:#2DD4BF;--mono:"JetBrains Mono",Consolas,monospace}
 body{background:var(--canvas);color:var(--ink);font:14px/1.5 Inter,system-ui,sans-serif}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--teal);outline-offset:3px}
 button:disabled{opacity:.45;cursor:not-allowed}

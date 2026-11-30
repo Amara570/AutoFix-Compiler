@@ -94,6 +94,18 @@ function statementAt(statements, line, column) {
 }
 
 export default function App() {
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#F8FAFC' : '#050B0E')
+    try {
+      localStorage.setItem('autofix-theme', theme)
+    } catch {
+      // The toggle still works for the current session.
+    }
+  }, [theme])
+
   const [showStudio, setShowStudio] = useState(false)
   const [code, setCode] = useState(null)
   const sourceRef = useRef(null)
@@ -275,7 +287,8 @@ export default function App() {
   const [phaseGroup, phaseTitle] = phaseTitles[stage]
   return <div className="studio studio-enter" data-inspector-expanded={inspectorExpanded}>
     <div className="studio-chrome" inert={inspectorExpanded}>
-      <TopNav home={() => setShowStudio(false)} />
+      <TopNav home={() => setShowStudio(false)} theme={theme}
+        toggleTheme={() => setTheme(previous => previous === 'light' ? 'dark' : 'light')} />
       <ControlToolbar {...{ samples, sample, loadSample, clear, autoFix, running }} setAutoFix={changeAutoFix}
         run={runAndShow} issues={diagnostics.length} fixed={repairedCount} ready={Boolean(result)} />
     </div>
@@ -284,7 +297,7 @@ export default function App() {
         onCollapse={() => setSidebarCollapsed(!sidebarCollapsed)} onNavigate={navigateFromSidebar} />
       <div className="workspace-source" inert={inspectorExpanded}>
         <Suspense fallback={<section className="panel empty-state" role="status">Loading source editor…</section>}>
-          <CodeEditorPane code={code} setCode={updateSource} onPaste={() => changeAutoFix(false)}
+          <CodeEditorPane theme={theme === 'light' ? 'vs' : 'vs-dark'} code={code} setCode={updateSource} onPaste={() => changeAutoFix(false)}
             onEditorLine={chooseEditorLine}
             language={result?.language}
             diagnostics={current ? diagnostics : []}
@@ -294,7 +307,7 @@ export default function App() {
       <div className="workspace-inspector-slot">
       <section id="workspace-inspector" className={`workspace-inspector${inspectorExpanded ? ' is-expanded' : ''}`}
         aria-label="Compiler inspector" ref={inspectorRef}>
-        <header className="inspector-toolbar flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-800/80 bg-[#070E12] px-4">
+        <header className="inspector-toolbar flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800/80 bg-slate-100 dark:bg-[#070E12] px-4">
           <h2 id="active-phase-heading" ref={phaseHeadingRef} tabIndex={-1} className="inspector-phase-heading">
             <span className="inspector-phase-dot" aria-hidden="true" />
             {phaseGroup && <><span className="inspector-phase-group">{phaseGroup}</span><span aria-hidden="true">/</span></>}
@@ -316,7 +329,7 @@ export default function App() {
               requestAnimationFrame(() => phaseHeadingRef.current?.focus({ preventScroll: true }))
             }} /> : <>
           {stage === 'parser' && <Suspense fallback={<section className="panel empty-state" role="status">Loading AST inspector…</section>}>
-            <AstGraphCanvas tree={result?.ast_tree} selectLine={selectLine} highlightLine={highlightLine} />
+            <AstGraphCanvas theme={theme} tree={result?.ast_tree} selectLine={selectLine} highlightLine={highlightLine} />
           </Suspense>}
           {(stage === 'll1' || stage === 'lr1') && <Suspense fallback={<section className="panel empty-state" role="status">Loading parser…</section>}>
             <ParsingLabView statements={statements} lab={activeStatement} isLR={stage === 'lr1'}

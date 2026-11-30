@@ -33,7 +33,7 @@ function TacCard({ title, rows, countLabel, optimized, highlightLine, selectLine
     <header>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <h3>{title}</h3>
-        <span className="rounded-full border border-teal-400/25 px-2 py-1 font-mono text-[11px] text-slate-300">
+        <span className="rounded-full border border-teal-400/25 px-2 py-1 font-mono text-[11px] text-slate-700 dark:text-slate-300">
           {countLabel}
         </span>
       </div>
@@ -107,18 +107,18 @@ export default function TacIrView({
       <span className="tac-metrics ml-auto">{savedCount} lines saved ({reductionPercent}%)</span>
     </header>
     <div className="inspector-body tac-optimizer-body">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-teal-400/25 bg-[#081014] px-3 py-2 text-xs text-slate-200">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-teal-400/25 bg-slate-100 dark:bg-[#081014] px-3 py-2 text-xs text-slate-700 dark:text-slate-200">
         <span>Before Optimization: <strong>{originalCount} lines</strong></span>
-        <span className="text-teal-300" aria-hidden="true">→</span>
+        <span className="text-teal-800 dark:text-teal-300" aria-hidden="true">→</span>
         <span>After Optimization: <strong>{optimizedCount} lines</strong></span>
       </div>
-      <div className="flex w-fit gap-1 rounded-lg border border-teal-400/25 bg-[#081014] p-1"
+      <div className="flex w-fit gap-1 rounded-lg border border-teal-400/25 bg-slate-100 dark:bg-[#081014] p-1"
         role="tablist" aria-label="TAC view">
         {tabs.map(([id, label], index) => <button type="button" key={id} role="tab" id={`${idPrefix}-tab-${id}`}
           aria-selected={mode === id} aria-controls={`${idPrefix}-panel-${id}`} tabIndex={mode === id ? 0 : -1}
           className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${mode === id
-            ? 'bg-emerald-500/[.15] text-teal-200 ring-1 ring-inset ring-emerald-500/40'
-            : 'text-slate-300 hover:text-teal-200'}`}
+            ? 'bg-emerald-500/[.15] text-teal-800 dark:text-teal-200 ring-1 ring-inset ring-emerald-500/40'
+            : 'text-slate-700 dark:text-slate-300 hover:text-teal-800 dark:hover:text-teal-200'}`}
           onClick={() => setMode(id)} onKeyDown={event => handleTabKey(event, index)}>{label}</button>)}
       </div>
       <div id={`${idPrefix}-panel-raw`} role="tabpanel" aria-labelledby={`${idPrefix}-tab-raw`}

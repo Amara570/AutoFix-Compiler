@@ -19,9 +19,9 @@ export default function ControlToolbar({ samples, sample, loadSample, clear, aut
       </label>
       <p className="issue-summary" role="status">
         {ready ? <>
-          <span className={issues ? 'text-amber-300' : 'text-emerald-300'}>{issues} {issues === 1 ? 'Issue' : 'Issues'}</span>
+          <span className={issues ? 'text-amber-800 dark:text-amber-300' : 'text-emerald-800 dark:text-emerald-300'}>{issues} {issues === 1 ? 'Issue' : 'Issues'}</span>
           <span aria-hidden="true"> • </span>
-          <span className="text-emerald-300">{issues ? `${fixed} Auto-Fixed` : 'Clean'}</span>
+          <span className="text-emerald-800 dark:text-emerald-300">{issues ? `${fixed} Auto-Fixed` : 'Clean'}</span>
         </> : 'Awaiting analysis'}
       </p>
     </div>
