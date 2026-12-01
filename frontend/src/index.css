@@ -533,7 +533,7 @@
     background: var(--panel);
   }
 
-  .control-toolbar, .phase-sidebar, .phase-sidebar-header, .studio .source-heading,
+  .control-toolbar, .studio .source-heading,
   .parsing-lab button, .sim-header, .sim-expression, .sim-stack-scroll,
   .sim-stack-item .sim-symbol, .sim-decision .parsing-action, .token-filters,
   .token-table thead, .tac-view-modes button, .grammar-dialog .panel-heading,
@@ -542,7 +542,6 @@
   }
 
   .parsing-lab, .tac-optimizer-body, .terminal-shell { background: var(--panel); }
-  .phase-sidebar, .phase-sidebar-header, .phase-nested, .phase-quick-links,
   .parsing-card, .parsing-lab button, .parsing-progress, .parsing-table-scroll,
   .parsing-table-scroll th, .parsing-table-scroll td, .sim-header, .sim-card,
   .sim-expression, .sim-tape-viewport, .sim-svg-viewport, .tac-compare-card,
@@ -552,9 +551,8 @@
     border-color: var(--border);
   }
 
-  .phase-link, .stage-count, .language-chip { color: var(--secondary); }
-  .phase-sidebar-header h2, .phase-collapse, .inspector-expand, .phase-link svg,
-  .phase-analyzer:has(.phase-link[aria-current=page]) > .phase-disclosure,
+  .stage-count, .language-chip { color: var(--secondary); }
+  .phase-collapse, .inspector-expand,
   .panel-heading h2 svg, .ast-card span, .tree-type, .tree-type.AssignNode,
   .tree-type.BinOpNode, .line-link, .parsing-lab :is(h2, h3, h4),
   .parsing-progress, .parsing-grammar span, .parsing-stack-label, .parsing-table-scroll caption,
@@ -573,7 +571,7 @@
     color: var(--emerald-text);
   }
 
-  .phase-link:hover, .phase-link[aria-current=page], .phase-collapse:hover,
+  .phase-collapse:hover,
   .inspector-expand:is(:hover, [aria-pressed=true]), .segmented button[aria-pressed=true],
   .parsing-lab button:is([aria-pressed=true], [aria-expanded=true], :hover:not(:disabled)),
   .parsing-table-scroll thead th, .parsing-trace .parsing-active-row, .sim-rule,
@@ -605,7 +603,7 @@
     border-color: #A5F3FC;
     color: #155E75;
   }
-  .sim-stack .sim-handle, .sim-reducing, .phase-issue-badge,
+  .sim-stack .sim-handle, .sim-reducing,
   .ast-card.warning, .badge.warning, .badge.symbol-unknown, .token-chip.operator {
     background: var(--warning-tint);
     border-color: #FCD34D;

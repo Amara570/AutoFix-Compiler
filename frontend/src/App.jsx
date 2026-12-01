@@ -1,6 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { Braces, ChevronDown, GitFork, Layers3, ListChecks, ListTree, Maximize2, Minimize2,
-  PanelLeftClose, PanelLeftOpen, ScanLine, Sparkles, Workflow } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { BookOpen, Braces, ChevronDown, CirclePlay, GitFork, Library, Maximize2, Minimize2,
+  Network, PanelLeftClose, PanelLeftOpen, Sigma, Sparkles, Table, Terminal, Workflow } from 'lucide-react'
 import LandingPage from './components/LandingPage.jsx'
 import TopNav from './components/TopNav.jsx'
 import ControlToolbar from './components/ControlToolbar.jsx'
@@ -15,31 +15,40 @@ import useCompiler from './useCompiler.js'
 const CodeEditorPane = lazy(() => import('./components/CodeEditorPane.jsx'))
 const AstGraphCanvas = lazy(() => import('./components/AstGraphCanvas.jsx'))
 const ParsingLabView = lazy(() => import('./components/ParsingLabView.jsx'))
-const syntaxDependentStages = ['parser', 'll1', 'lr1', 'semantic', 'tac', 'codegen']
+const syntaxDependentStages = ['parser', 'semantic', 'tac', 'codegen']
 const semanticDependentStages = ['tac', 'codegen']
-const analyzerStages = [
-  ['ll1', 'LL(1) Parser', Workflow],
-  ['lr1', 'LR(1) Parser', Layers3],
-  ['parser', 'AST', GitFork],
-  ['semantic', 'Symbol Table', ListChecks],
-  ['tac', 'TAC IR', ListTree],
+const grammarStages = [
+  ['cfg', 'CFG Explorer', BookOpen],
+  ['sets', 'FIRST & FOLLOW', Sigma],
+  ['table', 'LL(1) Parsing Table', Table],
+  ['predictive', 'Predictive Parser', CirclePlay],
+  ['parse-tree', 'Parse Tree Explorer', Network],
 ]
-const phaseTitles = {
-  lexer: ['Lexical Analyzer', 'Tokens'],
-  ...Object.fromEntries(analyzerStages.map(([id, title]) => [id, ['Syntax & Semantic Analyzer', title]])),
-  fix: [null, 'AI Auto-Fix'],
-  codegen: [null, 'Codegen & Output'],
-}
+const sidebarSections = [
+  ['analysis', 'Compiler Analysis', [
+    ['lexer', 'Token Explorer', Braces],
+    ['parser', 'AST Explorer', GitFork],
+    ['tac', 'Compiler Pipeline', Workflow],
+    ['semantic', 'Symbol Table', Library],
+  ]],
+  ['grammar', 'Grammar & Parsing', grammarStages],
+  ['output', 'Auto-Fix & Codegen', [
+    ['fix', 'AI Auto-Fix', Sparkles],
+    ['codegen', 'Codegen & Output', Terminal],
+  ]],
+]
+const phaseTitles = Object.fromEntries(sidebarSections.flatMap(([, title, items]) =>
+  items.map(([id, label]) => [id, [title, label]])))
 
 function PhaseSidebar({ stage, collapsed, onCollapse, onNavigate, inert, issues }) {
-  const [analyzerOpen, setAnalyzerOpen] = useState(true)
+  const [closedSections, setClosedSections] = useState({})
   const CollapseIcon = collapsed ? PanelLeftOpen : PanelLeftClose
   const collapseLabel = collapsed ? 'Expand compiler phases' : 'Collapse compiler phases'
 
   function stageLink(id, label, Icon) {
     return <button key={id} type="button" className="phase-link"
       aria-current={stage === id ? 'page' : undefined} onClick={() => onNavigate(id)}>
-      <Icon size={15} aria-hidden="true" /><span>{label}</span>
+      <Icon size={17} strokeWidth={1.75} aria-hidden="true" /><span>{label}</span>
       {id === 'fix' && issues > 0 && <small className="phase-issue-badge" aria-label={`${issues} ${issues === 1 ? 'issue' : 'issues'}`}>{issues}</small>}
     </button>
   }
@@ -53,22 +62,18 @@ function PhaseSidebar({ stage, collapsed, onCollapse, onNavigate, inert, issues 
       </button>
     </header>
     <div id="compiler-phase-links" className="phase-links" hidden={collapsed}>
-      {stageLink('lexer', 'Lexical Analyzer', ScanLine)}
-      <div className="phase-analyzer">
-        <button type="button" className="phase-link phase-disclosure" aria-expanded={analyzerOpen}
-          aria-controls="compiler-analyzer-links" onClick={() => setAnalyzerOpen(!analyzerOpen)}>
-          <GitFork size={15} aria-hidden="true" />
-          <span>Syntax / Semantic Analyzer</span>
-          <ChevronDown size={13} aria-hidden="true" />
-        </button>
-        <div id="compiler-analyzer-links" className="phase-nested" hidden={!analyzerOpen}>
-          {analyzerStages.map(([id, label, Icon]) => stageLink(id, label, Icon))}
+      {sidebarSections.map(([id, title, items]) => <div className="phase-section" key={id}>
+        <h3>
+          <button type="button" className="phase-disclosure" aria-expanded={!closedSections[id]}
+            aria-controls={`phase-section-${id}`} onClick={() =>
+              setClosedSections(previous => ({ ...previous, [id]: !previous[id] }))}>
+            {title}<ChevronDown size={14} aria-hidden="true" />
+          </button>
+        </h3>
+        <div id={`phase-section-${id}`} className="phase-section-items" hidden={closedSections[id]}>
+          {items.map(([itemId, label, Icon]) => stageLink(itemId, label, Icon))}
         </div>
-      </div>
-      <div className="phase-quick-links">
-        {stageLink('fix', 'AI Auto-Fix', Sparkles)}
-        {stageLink('codegen', 'Codegen & Output', Braces)}
-      </div>
+      </div>)}
     </div>
   </nav>
 }
@@ -118,14 +123,17 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [inspectorExpanded, setInspectorExpanded] = useState(false)
   const inspectorRef = useRef(null)
+  const inspectorContentRef = useRef(null)
   const expandButtonRef = useRef(null)
   const phaseHeadingRef = useRef(null)
   const [selection, setSelection] = useState(null)
   const [parserSelection, setParserSelection] = useState(null)
+  const [parserMode, setParserMode] = useState('ll1')
   const [lastBuggySession, setLastBuggySession] = useState(null)
   const compiler = useCompiler(code, autoFix, showStudio, sourceRef)
   const { current, status, running, run, analyze, reset } = compiler
   const result = current ? compiler.result : null
+  const inParsingLab = grammarStages.some(([id]) => id === stage)
   const statements = result?.parsing_lab?.statements
   const activeStatement = statements?.find(item => item.id === parserSelection?.id)
     ?? (statements && parserSelection && statementAt(statements, parserSelection.line, parserSelection.column))
@@ -192,6 +200,10 @@ export default function App() {
     window.addEventListener('keydown', exitOnEscape)
     return () => window.removeEventListener('keydown', exitOnEscape)
   }, [showStudio, inspectorExpanded])
+
+  useLayoutEffect(() => {
+    if (inspectorContentRef.current) inspectorContentRef.current.scrollTop = 0
+  }, [stage])
 
   function navigateStage(next) {
     setSelection(null)
@@ -285,6 +297,7 @@ export default function App() {
 
   const ExpandIcon = inspectorExpanded ? Minimize2 : Maximize2
   const [phaseGroup, phaseTitle] = phaseTitles[stage]
+  const activeTitle = stage === 'table' && parserMode === 'lr1' ? 'LR(1) Parsing Table' : phaseTitle
   return <div className="studio studio-enter" data-inspector-expanded={inspectorExpanded}>
     <div className="studio-chrome" inert={inspectorExpanded}>
       <TopNav home={() => setShowStudio(false)} theme={theme}
@@ -311,7 +324,7 @@ export default function App() {
           <h2 id="active-phase-heading" ref={phaseHeadingRef} tabIndex={-1} className="inspector-phase-heading">
             <span className="inspector-phase-dot" aria-hidden="true" />
             {phaseGroup && <><span className="inspector-phase-group">{phaseGroup}</span><span aria-hidden="true">/</span></>}
-            <span className="inspector-phase-title">{phaseTitle}</span>
+            <span className="inspector-phase-title">{activeTitle}</span>
           </h2>
           <button type="button" className="inspector-expand" ref={expandButtonRef} aria-pressed={inspectorExpanded}
             aria-label={inspectorExpanded ? 'Exit full-screen inspector' : 'Expand inspector to full screen'}
@@ -321,7 +334,7 @@ export default function App() {
             <ExpandIcon size={16} aria-hidden="true" />
           </button>
         </header>
-        <div key={stage} className="workspace-tab-content" role="region" tabIndex={0}
+        <div key={inParsingLab ? 'parsing-lab' : stage} ref={inspectorContentRef} className="workspace-tab-content" role="region" tabIndex={0}
           id={`inspector-panel-${stage}`} aria-labelledby="active-phase-heading">
           {blockedStages.includes(stage) ? <CompilationHalt stage={haltedStage}
             reason={result.halt_reason} diagnostics={remaining} onOpenFix={() => {
@@ -332,8 +345,8 @@ export default function App() {
             <AstGraphCanvas theme={theme} tree={result?.ast_tree} sourceCode={code} compilationId={compiler.compilationId}
               compiling={running || status === 'Compiling'} selectLine={selectLine} highlightLine={highlightLine} />
           </Suspense>}
-          {(stage === 'll1' || stage === 'lr1') && <Suspense fallback={<section className="panel empty-state" role="status">Loading parser…</section>}>
-            <ParsingLabView statements={statements} lab={activeStatement} isLR={stage === 'lr1'}
+          {inParsingLab && <Suspense fallback={<section className="panel empty-state" role="status">Loading parser…</section>}>
+            <ParsingLabView statements={statements} lab={activeStatement} section={stage} mode={parserMode} onModeChange={setParserMode}
               sourceCode={code} selection={parserSelection} onStatementChange={chooseStatement} />
           </Suspense>}
           {stage === 'lexer' && <TokensView tokens={result?.tokens ?? []} selectToken={selectToken}

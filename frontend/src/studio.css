@@ -141,28 +141,32 @@ th{background:var(--surface);white-space:nowrap}
 .nav-actions{display:flex;align-items:center;gap:8px}
 .preset-select{max-width:100%;min-width:0}
 .issue-summary{border:1px solid var(--border);border-radius:999px;background:var(--panel);padding:5px 9px;color:var(--muted);font:11px var(--mono);white-space:nowrap}
-.studio-workspace{grid-template-columns:clamp(154px,15vw,200px) repeat(2,minmax(0,1fr));gap:0;padding:0;overflow:hidden}
+.studio-workspace{grid-template-columns:clamp(190px,17vw,236px) repeat(2,minmax(0,1fr));gap:0;padding:0;overflow:hidden}
 .studio-workspace.phase-sidebar-collapsed{grid-template-columns:42px repeat(2,minmax(0,1fr))}
 .studio-chrome{display:flex;flex:none;flex-direction:column;min-width:0}
 .workspace-source,.workspace-inspector-slot{display:flex;flex-direction:column;min-width:0;min-height:0}
 .workspace-source>.panel,.workspace-inspector-slot>.workspace-inspector{flex:1}
-.phase-sidebar{min-width:0;min-height:0;overflow-y:auto;border-right:1px solid #2dd4bf24;background:#050b0e;scrollbar-width:thin}
-.phase-sidebar-header{display:flex;min-height:40px;align-items:center;justify-content:space-between;gap:3px;padding:3px 6px 3px 10px;border-bottom:1px solid #2dd4bf24;background:#081014}
-.phase-sidebar-header h2{color:#99f6e4;font-size:11px;font-weight:650}
+.phase-sidebar{--phase-accent:var(--emerald);--phase-hover:var(--surface);min-width:0;min-height:0;overflow-y:auto;border-right:1px solid var(--border);background:var(--panel);scrollbar-width:thin}
+[data-theme="dark"] .phase-sidebar{--phase-accent:var(--warning-text);--phase-hover:color-mix(in srgb, white 5%, transparent)}
+.phase-sidebar-header{display:flex;min-height:44px;align-items:center;justify-content:space-between;gap:4px;padding:4px 8px 4px 16px;border-bottom:1px solid var(--border)}
+.phase-sidebar-header h2{color:var(--ink);font-size:13px;font-weight:600}
 .phase-collapse,.inspector-expand{display:grid;flex:none;place-items:center;width:31px;height:31px;border:1px solid transparent;border-radius:5px;color:#2dd4bf}
 .phase-collapse:hover,.inspector-expand:hover,.inspector-expand[aria-pressed=true]{border-color:#10b98166;background:#10b98120;color:#99f6e4}
 .phase-sidebar-collapsed .phase-sidebar-header{justify-content:center;padding-inline:3px}
-.phase-links,.phase-nested,.phase-quick-links{display:grid;gap:3px}
-.phase-links{padding:7px}
-.phase-links[hidden],.phase-nested[hidden]{display:none}
-.phase-nested{margin:3px 0 4px 11px;padding-left:5px;border-left:1px solid #2dd4bf38}
-.phase-quick-links{padding-top:5px;border-top:1px solid #2dd4bf24}
-.phase-link{display:flex;width:100%;min-width:0;align-items:center;gap:6px;padding:6px 5px;border:1px solid transparent;border-radius:5px;color:#a6b8b9;text-align:left;font-size:11px;line-height:1.3}
-.phase-link svg{flex:none;color:#2dd4bf}
+.phase-links{display:grid;gap:12px;padding:10px 8px 14px}
+.phase-section{min-width:0}
+.phase-section-items{display:grid;gap:2px}
+.phase-links[hidden],.phase-section-items[hidden]{display:none}
+.phase-disclosure{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;color:var(--muted);text-align:left;text-transform:uppercase;font-size:11px;font-weight:600;letter-spacing:.05em}
+.phase-link{position:relative;display:flex;width:100%;min-width:0;align-items:center;gap:12px;padding:10px 12px;border-radius:8px;color:var(--secondary);text-align:left;font-size:14px;font-weight:500;line-height:20px}
+.phase-link svg,.phase-disclosure svg{flex:none}
 .phase-link span{flex:1;min-width:0;overflow-wrap:anywhere}
-.phase-issue-badge{flex:none;min-width:1.25rem;padding:2px 4px;border:1px solid #fbbf2460;border-radius:999px;background:#fbbf241a;color:#fcd34d;text-align:center;font:600 10px/1 var(--mono)}
-.phase-link:hover,.phase-link[aria-current=page]{border-color:#10b98155;background:#10b98119;color:#a7f3d0}
-.phase-analyzer:has(.phase-link[aria-current=page])>.phase-disclosure{color:#99f6e4}
+.phase-issue-badge{flex:none;min-width:1.25rem;padding:3px 5px;border-radius:999px;background:var(--warning-tint);color:var(--warning-text);text-align:center;font:600 10px/1 var(--mono)}
+.phase-link:hover,.phase-disclosure:hover{background:var(--phase-hover)}
+.phase-link[aria-current=page]{background:color-mix(in srgb,var(--emerald) 10%,var(--panel));color:var(--ink);font-weight:700}
+.phase-link[aria-current=page] svg{color:var(--phase-accent)}
+.phase-link[aria-current=page]::before{content:"";position:absolute;inset-inline-start:0;top:50%;width:4px;height:20px;transform:translateY(-50%);border-radius:0 999px 999px 0;background:var(--phase-accent)}
+.phase-sidebar button:focus-visible{outline:2px solid var(--emerald);outline-offset:-2px}
 .phase-disclosure>svg:last-child{transition:transform 180ms ease}
 .phase-disclosure[aria-expanded=false]>svg:last-child{transform:rotate(-90deg)}
 .studio .editor-pane{background:#070E12;border:0;border-right:1px solid var(--border);border-radius:0;box-shadow:none;backdrop-filter:none}
@@ -335,11 +339,8 @@ html:has(.workspace-inspector.is-expanded){overflow:hidden}
 @media(max-width:767px){
   .studio{height:auto;min-height:100dvh}
   .studio-workspace,.studio-workspace.phase-sidebar-collapsed{grid-template-columns:minmax(0,1fr);overflow:visible}
-  .phase-sidebar{border-right:0;border-bottom:1px solid #2dd4bf24}
+  .phase-sidebar{border-right:0;border-bottom:1px solid var(--border)}
   .phase-sidebar-collapsed .phase-sidebar-header{justify-content:flex-start;padding-inline:6px}
-  .phase-links{grid-template-columns:1fr 1.6fr;align-items:start}
-  .phase-analyzer{grid-column:2;grid-row:1/3}
-  .phase-quick-links{grid-column:1}
   .workspace-source>.editor-pane{flex:none}
   .studio .editor-pane{height:min(55vh,500px);min-height:300px;border-right:0;border-bottom:1px solid var(--border)}
   .workspace-inspector-slot{height:max(480px,65vh)}
@@ -347,4 +348,5 @@ html:has(.workspace-inspector.is-expanded){overflow:hidden}
   .studio-nav{padding-inline:12px}
   .control-toolbar{padding-inline:12px}
 }
+@media(min-width:600px) and (max-width:767px){.phase-links{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}}
 @media(prefers-reduced-motion:reduce){.phase-disclosure>svg:last-child{transition:none}}

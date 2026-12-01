@@ -311,16 +311,13 @@ function ParseTree({ roots, activeId, step, isLR, terminals }) {
 }
 
 function Simulator({ lab, row, replayed, previousAction, isLR, playing }) {
-  const { roots, stack, activeId } = replayed
-  const focusedNode = row.action === 'Match' ? stack.at(-1)?.id : activeId
   return <>
     <TokenTape tokens={lab.tokens} cursor={row.input_index} />
     <div className="sim-workspace">
-      <ParserStack key={isLR ? 'lr' : 'll'} row={row} nodes={stack} isLR={isLR} terminals={lab.terminals}
+      <ParserStack key={isLR ? 'lr' : 'll'} row={row} nodes={replayed.stack} isLR={isLR} terminals={lab.terminals}
         previousAction={previousAction} />
       <div className="sim-workspace-detail">
         <Decision row={row} lookahead={lab.tokens[row.input_index]} isLR={isLR} playing={playing} start={lab.start ?? 'S'} />
-        <ParseTree roots={roots} activeId={focusedNode ?? roots[0]?.id} step={row.step - 1} isLR={isLR} terminals={lab.terminals} />
       </div>
     </div>
   </>
@@ -481,13 +478,10 @@ function Trace({ rows, isLR, step, tokens }) {
 }
 
 function ParsingTables({ lab, isLR, lookup }) {
-  const sets = firstFollowRows(lab, isLR)
   const gotoColumns = [...new Set(Object.values(lab.lr1_goto).flatMap(row => Object.keys(row)))]
 
   return <section className="parsing-card">
       <h4>{isLR ? 'LR(1) Parsing Tables' : 'LL(1) Parsing Table'}</h4>
-      <Matrix title="FIRST / FOLLOW" rowLabel="Nonterminal" columns={['FIRST', 'FOLLOW']} rows={sets}
-        active={lookup.predictive && { row: lookup.predictive.row }} />
       {isLR ? <>
         <Matrix title="ACTION" rowLabel="State" columns={lab.terminals} rows={lab.lr1_action} active={lookup.action} />
         <Matrix title="GOTO" rowLabel="State" columns={gotoColumns} rows={lab.lr1_goto} active={lookup.goto} />
@@ -609,44 +603,51 @@ function GrammarVerdict({ lab }) {
   </div>
 }
 
-export default function ParsingLabView({ lab: editorLab, isLR, statements, sourceCode, selection, onStatementChange }) {
+export default function ParsingLabView({ lab: editorLab, section, mode, onModeChange, statements, sourceCode, selection, onStatementChange }) {
+  const isLR = mode === 'lr1'
   const [sourceMode, setSourceMode] = useState('editor')
   const [customResult, setCustomResult] = useState(null)
   const [step, setStep] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
-  const [showTable, setShowTable] = useState(false)
-  const custom = sourceMode === 'custom'
-  const lab = custom ? customResult : editorLab
+  const isGrammar = section === 'cfg'
+  const playback = section === 'predictive' || section === 'parse-tree'
+  const custom = isGrammar || sourceMode === 'custom'
+  const lab = custom ? (customResult?.mode === mode ? customResult.lab : null) : editorLab
   const source = custom ? undefined : sourceCode
   const activeSelection = custom ? undefined : selection
-  const parseIdentity = custom ? customResult : lab?.id
-  const [previous, setPrevious] = useState({ parseIdentity, source, activeSelection })
-  if (previous.parseIdentity !== parseIdentity || previous.source !== source || previous.activeSelection !== activeSelection) {
-    setPrevious({ parseIdentity, source, activeSelection })
+  const parseIdentity = custom ? lab : lab?.id
+  const [previous, setPrevious] = useState({ parseIdentity, source, activeSelection, mode })
+  if (previous.parseIdentity !== parseIdentity || previous.source !== source || previous.activeSelection !== activeSelection || previous.mode !== mode) {
+    setPrevious({ parseIdentity, source, activeSelection, mode })
     setStep(0)
     setPlaying(false)
   }
   const rows = isLR ? lab?.lr1_trace : lab?.ll1_trace
-  const last = rows ? rows.length - 1 : 0
+  const last = Math.max(0, (rows?.length ?? 0) - 1)
   const current = Math.min(step, last)
   const tokens = lab?.tokens
   const start = lab?.start
-  const replayed = useMemo(() => rows ? replay(rows, current, isLR, tokens, start) : null, [rows, current, isLR, tokens, start])
+  const replayed = useMemo(() => rows?.length ? replay(rows, current, isLR, tokens, start) : null, [rows, current, isLR, tokens, start])
   const row = replayed && traceSnapshot(rows[current], replayed.stack, tokens, isLR)
-  const lookup = row && activeLookup(row, lab, isLR)
+  const lookup = row ? activeLookup(row, lab, isLR) : {}
   const rules = (isLR ? lab?.lr1_grammar : lab?.grammar) ?? []
   const activeRule = row?.rule_used ?? (row?.action === 'Expand' ? row.detail
     : row?.action === 'Reduce' ? row.detail.slice(row.detail.indexOf(' · ') + 3) : null)
 
   useEffect(() => {
-    if (!playing || step >= last) return
+    if (!playback || !playing || step >= last) return
     const timer = setTimeout(() => {
       setStep(step + 1)
       if (step + 1 === last) setPlaying(false)
     }, 720 / speed)
     return () => clearTimeout(timer)
-  }, [playing, step, last, speed])
+  }, [playback, playing, step, last, speed])
+
+  function updateCustomResult(result) {
+    setCustomResult(result ? { mode, lab: result } : null)
+    if (result) setSourceMode('custom')
+  }
 
   function goTo(next) {
     setPlaying(false)
@@ -664,11 +665,15 @@ export default function ParsingLabView({ lab: editorLab, isLR, statements, sourc
           </option>)}
         </select>}
       </div>
-      <div className="sim-switch" role="group" aria-label="Grammar source">
+      <div className="sim-switch" role="group" aria-label="Parser mode">
+        <button type="button" aria-pressed={!isLR} onClick={() => onModeChange('ll1')}>LL(1)</button>
+        <button type="button" aria-pressed={isLR} onClick={() => onModeChange('lr1')}>LR(1)</button>
+      </div>
+      {!isGrammar && <div className="sim-switch" role="group" aria-label="Grammar source">
         <button type="button" aria-pressed={!custom} onClick={() => setSourceMode('editor')}>Editor Code</button>
         <button type="button" aria-pressed={custom} onClick={() => setSourceMode('custom')}>Custom CFG &amp; Samples</button>
-      </div>
-      {lab && <div className="sim-toolbar parsing-controls" role="group" aria-label="Simulator controls">
+      </div>}
+      {playback && row && <div className="sim-toolbar parsing-controls" role="group" aria-label="Simulator controls">
         <div className="sim-playback">
           <button type="button" disabled={step === 0} onClick={() => goTo(step - 1)}>◀ Prev</button>
           <button type="button" disabled={step >= last} onClick={() => goTo(step + 1)}>Step ▶</button>
@@ -681,44 +686,45 @@ export default function ParsingLabView({ lab: editorLab, isLR, statements, sourc
           </select>
           <span className="parsing-progress" aria-live={playing ? 'off' : 'polite'}>Step {current + 1} / {last + 1}</span>
         </div>
-        <div className="sim-switch" role="group" aria-label="Parser view">
-          <button type="button" aria-pressed={!showTable} onClick={() => setShowTable(false)}>Visual Simulator</button>
-          <button type="button" aria-pressed={showTable} onClick={() => setShowTable(true)}>Parsing Table</button>
-        </div>
       </div>}
     </header>
-    {!custom && !lab && <p role="status" className="sim-notice">
-      {!sourceCode?.trim() || statements?.length === 0
+    {!isGrammar && !lab && <p role="status" className="sim-notice">
+      {custom ? 'Parse a grammar in CFG Explorer to use it in this view.'
+        : !sourceCode?.trim() || statements?.length === 0
         ? 'No Expression to Parse — Enter code in the Source Editor'
         : 'Waiting for compiler analysis.'}
     </p>}
     <div className="sim-content">
-      <div hidden={!custom}><CustomGrammarForm isLR={isLR} onResult={setCustomResult} /></div>
-      {custom && lab && <GrammarVerdict lab={lab} />}
-      <section className="sim-card grid gap-1" aria-label="Active CFG Rules">
+      <div hidden={!isGrammar}><CustomGrammarForm isLR={isLR} onResult={updateCustomResult} /></div>
+      {isGrammar && lab && <GrammarVerdict lab={lab} />}
+      {isGrammar && <section className="sim-card grid gap-1" aria-label="Active CFG Rules">
         <h3>Active CFG Rules</h3>
         {rules.length ? <Grammar rules={rules} numbered={isLR} activeRule={activeRule} />
-          : <p>{custom ? 'Parse the grammar to see its active productions.' : 'Select an editor statement to see its grammar.'}</p>}
+          : <p>Parse the grammar to see its active productions.</p>}
         {!!lab?.transformed_nonterminals?.length && <details className="sim-lookup">
           <summary>Original CFG before left recursion elimination</summary>
           <Grammar rules={lab.original_grammar} />
         </details>}
-      </section>
-      {lab && (showTable ? <>
-        <ParsingTables lab={lab} isLR={isLR} lookup={lookup} />
-        <details className="sim-card sim-history">
-          <summary>Full Trace</summary>
-          <Trace key={lab.id} rows={rows} isLR={isLR} step={step} tokens={lab.tokens} />
-        </details>
-      </> : <>
+      </section>}
+      {lab && section === 'sets' && <section className="parsing-card">
+        <h4>FIRST &amp; FOLLOW</h4>
+        <Matrix title="FIRST / FOLLOW" rowLabel="Nonterminal" columns={['FIRST', 'FOLLOW']}
+          rows={firstFollowRows(lab, isLR)} active={lookup.predictive && { row: lookup.predictive.row }} />
+      </section>}
+      {lab && section === 'table' && <ParsingTables lab={lab} isLR={isLR} lookup={lookup} />}
+      {playback && lab && !row && <p role="status">No parser trace is available for this grammar and input.</p>}
+      {row && section === 'predictive' && <>
         <Simulator key={lab.id} lab={lab} row={row} replayed={replayed} previousAction={rows[current - 1]?.action}
           isLR={isLR} playing={playing} />
         <LiveLookup lab={lab} lookup={lookup} row={row} initiallyOpen={custom} />
-        {custom && <details className="sim-card sim-lookup">
-          <summary>FIRST / FOLLOW and Parsing Tables</summary>
-          <ParsingTables lab={lab} isLR={isLR} lookup={lookup} />
-        </details>}
-      </>)}
+        <details className="sim-card sim-history">
+          <summary>Full Trace</summary>
+          <Trace key={lab.id} rows={rows} isLR={isLR} step={current} tokens={lab.tokens} />
+        </details>
+      </>}
+      {row && section === 'parse-tree' && <ParseTree roots={replayed.roots}
+        activeId={(row.action === 'Match' ? replayed.stack.at(-1)?.id : replayed.activeId) ?? replayed.roots[0]?.id}
+        step={current} isLR={isLR} terminals={lab.terminals} />}
     </div>
   </section>
 }
