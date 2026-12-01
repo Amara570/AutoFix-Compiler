@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 from threading import BoundedSemaphore
@@ -101,7 +102,10 @@ def _run_python(source: str, *, python_mode: bool = False) -> dict:
     try:
         # Preserve only Windows loader settings. The generated program sees no API credentials.
         env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR") if key in os.environ}
-        command = [sys.executable, "-I", "-u", "-X", "utf8", str(ROOT / "src" / "web_runner.py")]
+        interpreter = sys.executable
+        if interpreter.endswith("uwsgi"):
+            interpreter = shutil.which("python3.10") or shutil.which("python3") or sys.executable
+        command = [interpreter, "-I", "-u", "-X", "utf8", str(ROOT / "src" / "web_runner.py")]
         if python_mode:
             command.append("--python")
         child = subprocess.run(
