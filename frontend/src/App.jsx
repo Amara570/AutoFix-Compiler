@@ -151,7 +151,7 @@ export default function App() {
 
   useEffect(() => {
     const controller = new AbortController()
-    fetch('/api/samples', { signal: controller.signal })
+    fetch((import.meta.env.VITE_API_URL || "").replace(/\/$/, "") + "/api/samples", { signal: controller.signal })
       .then(response => {
         if (!response.ok) throw new Error('Could not load presets')
         return response.json()

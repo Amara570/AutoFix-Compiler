@@ -547,7 +547,7 @@ function CustomGrammarForm({ isLR, onResult }) {
     request.current = controller
     setBusy(true)
     try {
-      const response = await fetch('/api/parse-cfg', {
+      const response = await fetch((import.meta.env.VITE_API_URL || "").replace(/\/$/, "") + "/api/parse-cfg", {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ grammar_text: grammar, input_string: input, mode: isLR ? 'lr1' : 'll1' }),

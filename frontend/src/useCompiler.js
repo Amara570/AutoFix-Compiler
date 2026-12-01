@@ -33,7 +33,7 @@ export default function useCompiler(code, autoFix, enabled, sourceRef) {
     if (runOutput) setRunning(true)
     setStatus(runOutput ? 'Running' : 'Compiling')
     try {
-      const response = await fetch('/api/compile', {
+      const response = await fetch((import.meta.env.VITE_API_URL || "").replace(/\/$/, "") + "/api/compile", {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         signal: job.controller.signal,
         body: JSON.stringify({ code: job.input.code, auto_fix: job.input.autoFix, run_output: runOutput }),
