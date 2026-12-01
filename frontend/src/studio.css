@@ -348,5 +348,5 @@ html:has(.workspace-inspector.is-expanded){overflow:hidden}
   .studio-nav{padding-inline:12px}
   .control-toolbar{padding-inline:12px}
 }
-@media(min-width:600px) and (max-width:767px){.phase-links{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}}
+@media(min-width:600px) and (max-width:767px){.phase-links{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}
 @media(prefers-reduced-motion:reduce){.phase-disclosure>svg:last-child{transition:none}}
