@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { Braces, ChevronDown, GitFork, Layers3, ListChecks, ListTree, Maximize2, Minimize2,
+import { Braces, ChevronDown, GitFork, ListChecks, ListTree, Maximize2, Minimize2,
   PanelLeftClose, PanelLeftOpen, ScanLine, Sparkles, Workflow } from 'lucide-react'
 import LandingPage from './components/LandingPage.jsx'
 import TopNav from './components/TopNav.jsx'
@@ -15,7 +15,7 @@ import useCompiler from './useCompiler.js'
 const CodeEditorPane = lazy(() => import('./components/CodeEditorPane.jsx'))
 const AstGraphCanvas = lazy(() => import('./components/AstGraphCanvas.jsx'))
 const ParsingLabView = lazy(() => import('./components/ParsingLabView.jsx'))
-const syntaxDependentStages = ['parser', 'll1', 'lr1', 'semantic', 'tac', 'codegen']
+const syntaxDependentStages = ['parser', 'll1', 'semantic', 'tac', 'codegen']
 const semanticDependentStages = ['tac', 'codegen']
 const sidebarSections = [
   ['analysis', 'Compiler Analysis', [
@@ -25,7 +25,6 @@ const sidebarSections = [
   ]],
   ['grammar', 'Grammar & Parsing', [
     ['ll1', 'LL(1) Parser', Workflow],
-    ['lr1', 'LR(1) Parser', Layers3],
     ['tac', 'TAC IR', ListTree],
   ]],
   ['output', 'Auto-Fix & Codegen', [
@@ -333,8 +332,8 @@ export default function App() {
             <AstGraphCanvas theme={theme} tree={result?.ast_tree} sourceCode={code} compilationId={compiler.compilationId}
               compiling={running || status === 'Compiling'} selectLine={selectLine} highlightLine={highlightLine} />
           </Suspense>}
-          {(stage === 'll1' || stage === 'lr1') && <Suspense fallback={<section className="panel empty-state" role="status">Loading parser…</section>}>
-            <ParsingLabView statements={statements} lab={activeStatement} isLR={stage === 'lr1'}
+          {stage === 'll1' && <Suspense fallback={<section className="panel empty-state" role="status">Loading parser…</section>}>
+            <ParsingLabView statements={statements} lab={activeStatement}
               sourceCode={code} selection={parserSelection} onStatementChange={chooseStatement} />
           </Suspense>}
           {stage === 'lexer' && <TokensView tokens={result?.tokens ?? []} selectToken={selectToken}

@@ -438,19 +438,6 @@
 
 .sim-stack-shell { position: relative; flex: 1; min-height: 0; }
 .sim-stack > .sim-stack-item { animation: stackPushDrop 300ms ease-out both; }
-.sim-stack > .sim-stack-item.sim-merge {
-  animation: stackPushDrop 300ms ease-out both, stackReducePulse 340ms ease-out;
-}
-.sim-stack > .sim-stack-item.sim-handle { animation: stackReducePulse 340ms ease-out; }
-.sim-stack .sim-handle { border-color: #fbbf2480; background: #fbbf2414; }
-.sim-reducing {
-  padding: 2px 4px;
-  border: 1px solid #fbbf2460;
-  border-radius: 4px;
-  background: #251e12;
-  color: #fcd38d;
-  font: 700 8px var(--mono);
-}
 .sim-stack-item .sim-top {
   padding: 2px 4px;
   border: 1px solid #10b98166;
@@ -472,11 +459,6 @@
   from { opacity: .78; transform: none; }
   to { opacity: 0; transform: translateY(-13px) scale(.94); }
 }
-@keyframes stackReducePulse {
-  0% { box-shadow: inset 0 0 14px #fbbf2470, 0 0 9px #10b98160; }
-  100% { box-shadow: none; }
-}
-
 .sim-tree-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 3px; }
 .sim-tree-header button { padding: 2px 5px; font-size: 10px; }
 .sim-svg-viewport {
@@ -519,7 +501,7 @@
     animation: none;
     transition: none;
   }
-  .sim-stack > .sim-stack-item, .sim-stack > .sim-stack-item.sim-merge, .sim-stack > .sim-stack-item.sim-handle {
+  .sim-stack > .sim-stack-item {
     animation: none;
     transition: none;
   }
@@ -535,7 +517,7 @@
 
   .control-toolbar, .studio .source-heading,
   .parsing-lab button, .sim-header, .sim-expression, .sim-stack-scroll,
-  .sim-stack-item .sim-symbol, .sim-decision .parsing-action, .token-filters,
+  .sim-decision .parsing-action, .token-filters,
   .token-table thead, .tac-view-modes button, .grammar-dialog .panel-heading,
   .grammar-card {
     background: var(--surface);
@@ -555,8 +537,8 @@
   .phase-collapse, .inspector-expand,
   .panel-heading h2 svg, .ast-card span, .tree-type, .tree-type.AssignNode,
   .tree-type.BinOpNode, .line-link, .parsing-lab :is(h2, h3, h4),
-  .parsing-progress, .parsing-grammar span, .parsing-stack-label, .parsing-table-scroll caption,
-  .parsing-table-scroll thead th, .parsing-action-shift, .sim-stack-item .sim-top,
+  .parsing-progress, .parsing-grammar span, .parsing-table-scroll caption,
+  .parsing-table-scroll thead th, .sim-stack-item .sim-top,
   .sim-formula svg, .sim-history summary, .sim-lookahead, .sim-tree-selection code,
   .sim-lookup summary, .tac-compare-card h3, .tac-optimizer-log h3, .tac-log-transform,
   .tac-operator, .brand h1 span, .grammar-trigger svg, .grammar-columns h3 code {
@@ -603,13 +585,12 @@
     border-color: #A5F3FC;
     color: #155E75;
   }
-  .sim-stack .sim-handle, .sim-reducing,
   .ast-card.warning, .badge.warning, .badge.symbol-unknown, .token-chip.operator {
     background: var(--warning-tint);
     border-color: #FCD34D;
     color: var(--warning-text);
   }
-  .tree-value, .parsing-action-expand, .parsing-action-reduce { color: var(--warning-text); }
+  .tree-value, .parsing-action-expand { color: var(--warning-text); }
   .parsing-action-match { color: #155E75; }
   .terminal-status.exit-failure, .terminal-error-banner pre, .parsing-action-error { color: var(--error-text); }
   .ast-card.error, .terminal-error-banner, .badge.error, .badge.symbol-uninitialized, .source-block.original h3 {

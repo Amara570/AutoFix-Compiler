@@ -204,7 +204,7 @@ html:has(.workspace-inspector.is-expanded){overflow:hidden}
 .parsing-card h4{font-size:13px}
 .parsing-card{padding:10px;border:1px solid #2dd4bf30;border-radius:8px;background:#081014}
 .parsing-grammar{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none;font:12px/1.55 var(--mono)}
-.parsing-grammar span,.parsing-stack-label{color:#2dd4bf}
+.parsing-grammar span{color:#2dd4bf}
 .parsing-table-scroll{min-width:0;overflow-y:auto;overflow-x:hidden;max-height:260px;border:1px solid #2dd4bf30;border-radius:6px;background:#081014}
 .parsing-table-scroll table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;color:var(--ink);font:11px/1.45 var(--mono);text-align:left}
 .parsing-table-scroll caption{padding:6px 8px;text-align:left;color:#2dd4bf;font-weight:650}
@@ -215,8 +215,7 @@ html:has(.workspace-inspector.is-expanded){overflow:hidden}
 .parsing-trace .parsing-active-row{background:#10b98126;box-shadow:inset 0 0 12px #10b98130}
 .parsing-trace .parsing-active-row th{border-left-color:#34d399;color:#6ee7b7}
 .parsing-action{display:inline-block;padding:1px 6px;border:1px solid currentColor;border-radius:999px;text-transform:uppercase}
-.parsing-action-shift{color:#2dd4bf}
-.parsing-action-expand,.parsing-action-reduce{color:#fbbf24}
+.parsing-action-expand{color:#fbbf24}
 .parsing-action-match{color:#67e8f9}
 .parsing-action-accept{color:#6ee7b7}
 .parsing-action-error{color:#fca5a5}
@@ -243,8 +242,6 @@ html:has(.workspace-inspector.is-expanded){overflow:hidden}
 .sim-stack-item{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:5px 6px;border:1px solid #10b98160;border-radius:5px;background:#10b9811f;color:#91f5cf;font:600 11px var(--mono)}
 .sim-stack-item.sim-terminal{border-color:#67e8f94d;background:#1644524d;color:#a5f3fc}
 .sim-stack-item.sim-base{border-color:#334155;background:#172329;color:#9aafb2}
-.sim-stack-item small{font-size:9px;color:var(--muted)}
-.sim-stack-item .sim-symbol{padding:1px 3px;border-radius:3px;background:#050b0e}
 .sim-stack-item .sim-top{margin-left:auto;color:#2dd4bf;text-shadow:0 0 7px #10b981;font-size:9px;white-space:nowrap}
 .sim-decision-body{display:grid;justify-items:start;gap:4px;margin-top:5px;animation:sim-enter .3s ease-out}
 .sim-decision .parsing-action{font:700 13px/1.5 var(--mono);padding:2px 8px;background:#050b0e}

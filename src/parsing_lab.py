@@ -1,4 +1,4 @@
-"""Build predictive and canonical LR parsers for source statements."""
+"""Build a predictive LL(1) parser for source statements."""
 
 import ast
 from bisect import bisect_right
@@ -22,8 +22,8 @@ CONTROL = {"if", "elif", "while", "else", "for", "def", "class", "try", "finally
 IGNORED = {"NL", "COMMENT", "INDENT", "DEDENT"}
 
 
-def _grammar(terminals, shape, closing, *, lr):
-    rules = [("S′", ("S",))] if lr else []
+def _grammar(terminals, shape, closing):
+    rules = []
 
     def add(head, *bodies):
         rules.extend((head, tuple(body.split())) for body in bodies)
@@ -106,16 +106,10 @@ def _grammar(terminals, shape, closing, *, lr):
         elif head == "Compare" and "is not" in operators:
             # Factor the common prefix for a single predictive lookahead.
             others = [operator for operator in operators if operator not in {"is", "is not"}]
-            if lr:
-                add(head, *(f"{head} {operator} {child}" for operator in others),
-                    f"{head} is IsNot {child}", child)
-            else:
-                add(head, f"{child} CompareTail")
-                add("CompareTail", *(f"{operator} {child} CompareTail" for operator in others),
-                    f"is IsNot {child} CompareTail", "")
+            add(head, f"{child} CompareTail")
+            add("CompareTail", *(f"{operator} {child} CompareTail" for operator in others),
+                f"is IsNot {child} CompareTail", "")
             add("IsNot", "not", "")
-        elif lr:
-            add(head, *(f"{head} {operator} {child}" for operator in operators), child)
         else:
             tail = f"{head}'"
             add(head, f"{child} {tail}")
@@ -144,11 +138,8 @@ def _grammar(terminals, shape, closing, *, lr):
         if "for" in terminals:
             add("ItemTail", "Comprehension")
     add("Atom", *(atoms or ["id"]))
-    if lr:
-        add("F", "Atom", *(f"F {suffix}" for suffix in postfix))
-    else:
-        add("F", "Atom Postfix")
-        add("Postfix", *(f"{suffix} Postfix" for suffix in postfix), "")
+    add("F", "Atom Postfix")
+    add("Postfix", *(f"{suffix} Postfix" for suffix in postfix), "")
     add("Args", f"{expr} Annotation Assignment ArgTail", "")
     add("ArgTail", ", Args", "") if "," in terminals else add("ArgTail", "")
     if "for" in terminals:
@@ -159,7 +150,7 @@ def _grammar(terminals, shape, closing, *, lr):
             add("CompTail", f"if {expr} CompTail")
 
     # Exclude helpers that the selected statement form cannot reach.
-    reachable = {"S", "S′"} if lr else {"S"}
+    reachable = {"S"}
     heads = {head for head, _ in rules}
     while True:
         expanded = reachable | {symbol for head, body in rules if head in reachable for symbol in body if symbol in heads}
@@ -241,85 +232,18 @@ def _ll_tables(rules, *, start="S", conflicts=None):
     return sets, table
 
 
-def _lr_tables(rules, *, conflicts=None, state_limit=None, item_limit=None):
-    first = _first_sets(rules)
-    by_head = defaultdict(list)
-    for number, (head, _) in enumerate(rules):
-        by_head[head].append(number)
-
-    def closure(seed):
-        items = set(seed)
-        pending = list(seed)
-        while pending:
-            rule, dot, lookahead = pending.pop()
-            _, body = rules[rule]
-            if dot == len(body) or body[dot] not in by_head:
-                continue
-            for number in by_head[body[dot]]:
-                for terminal in _sequence_first((*body[dot + 1:], lookahead), first):
-                    item = (number, 0, terminal)
-                    if item not in items:
-                        items.add(item)
-                        if item_limit is not None and len(items) > item_limit:
-                            raise ValueError("LR(1) closure exceeds the lab's item limit.")
-                        pending.append(item)
-        return frozenset(items)
-
-    initial = closure({(0, 0, "$")})
-    states = [initial]
-    indices = {initial: 0}
-    action, goto = {}, {}
-    item_count = len(initial)
-    for index, items in enumerate(states):
-        state = f"I{index}"
-        action[state], goto[state] = {}, {}
-        transitions = defaultdict(set)
-        for rule, dot, lookahead in sorted(items):
-            _, body = rules[rule]
-            if dot < len(body):
-                transitions[body[dot]].add((rule, dot + 1, lookahead))
-            else:
-                _put(action[state], lookahead, f"Reduce r{rule}" if rule else "Accept",
-                     conflicts=conflicts, key=state)
-        for symbol, seed in sorted(transitions.items()):
-            target = closure(seed)
-            if target not in indices:
-                item_count += len(target)
-                if state_limit is not None and len(states) >= state_limit:
-                    raise ValueError("The grammar exceeds the lab's 256-state canonical LR(1) limit.")
-                if item_limit is not None and item_count > item_limit:
-                    raise ValueError("The canonical LR(1) collection exceeds the lab's item limit.")
-                indices[target] = len(states)
-                states.append(target)
-            number = indices[target]
-            if symbol in by_head:
-                goto[state][symbol] = f"I{number}"
-            else:
-                _put(action[state], symbol, f"Shift s{number}", conflicts=conflicts, key=state)
-    return action, goto
-
-
 @lru_cache(maxsize=128)
 def _tables(terminals, shape, closing):
-    ll_rules = _grammar(set(terminals), shape, closing, lr=False)
-    lr_rules = _grammar(set(terminals), shape, closing, lr=True)
-    first_follow, ll = _ll_tables(ll_rules)
-    action, goto = _lr_tables(lr_rules)
-    lr_first, lr_follow = _first_follow(lr_rules, lr_rules[0][0])
+    rules = _grammar(set(terminals), shape, closing)
+    first_follow, ll = _ll_tables(rules)
     payload = {
         "terminals": (*terminals, "$"),
-        "grammar": [_production(rule) for rule in ll_rules],
+        "grammar": [_production(rule) for rule in rules],
         "first_follow": first_follow,
         "ll1_table": {head: {terminal: _production(rule) for terminal, rule in row.items()}
                       for head, row in ll.items()},
-        "lr1_grammar": [_production(rule) for rule in lr_rules],
-        "lr1_first_follow": {head: {"first": sorted(values), "follow": sorted(lr_follow[head])}
-                             for head, values in lr_first.items()},
-        "lr1_action": action,
-        "lr1_goto": goto,
-        "lr1_table": {"action": action, "goto": goto},
     }
-    return ll, lr_rules, payload
+    return ll, payload
 
 
 def _ll_trace(terminals, table, compact, *, start="S", limit=None):
@@ -352,47 +276,6 @@ def _ll_trace(terminals, table, compact, *, start="S", limit=None):
             cursor += 1
         else:
             stack.extend(reversed(rule[1]))
-
-
-def _lr_trace(terminals, rules, action_table, goto_table, compact, *, limit=None):
-    states, symbols, trace = ["I0"], [], []
-    cursor = 0
-    while True:
-        stopped = limit is not None and (len(trace) >= limit or len(states) > 256)
-        transition = "Error" if stopped else action_table[states[-1]].get(terminals[cursor], "Error")
-        action, _, argument = transition.partition(" ")
-        detail, target = "", None
-        if action == "Shift":
-            target = f"I{argument[1:]}"
-            detail = f"{terminals[cursor]} → {target}"
-        elif action == "Reduce":
-            rule = rules[int(argument[1:])]
-            detail = f"{argument} · {_production(rule)}"
-            head, body = rule
-            target = goto_table[states[-len(body) - 1]][head]
-        elif action == "Error":
-            detail = ("The parser exceeded the lab's step or stack limit." if stopped else
-                      f"No action in {states[-1]} with lookahead {terminals[cursor]}.")
-        row = dict(step=len(trace) + 1, input_index=cursor, action=action, detail=detail)
-        if limit is not None and action == "Reduce":
-            row["production"] = {"head": head, "body": body}
-        if target:
-            row["target"] = target
-        if not compact:
-            row.update(state_stack=states.copy(), symbol_stack=symbols.copy(), input=terminals[cursor:])
-        trace.append(row)
-        if action in {"Accept", "Error"}:
-            return trace
-        if action == "Shift":
-            states.append(target)
-            symbols.append(terminals[cursor])
-            cursor += 1
-        else:
-            if body:
-                del states[-len(body):]
-                del symbols[-len(body):]
-            states.append(target)
-            symbols.append(head)
 
 
 def _literals(tokens):
@@ -494,7 +377,7 @@ def build_parsing_lab(source_code, tokens=None, language=None):
         shape = kinds[0] if first.type != "IDENTIFIER" else "expression"
         closing = kinds[-1] if shape in CONTROL and kinds[-1] in {":", "{"} else ""
         terminals = (*kinds, "$")
-        ll, lr_rules, tables = _tables(tuple(sorted(set(kinds))), shape, closing)
+        ll, tables = _tables(tuple(sorted(set(kinds))), shape, closing)
         compact = len(terminals) > 256
         end_line = bisect_right(line_starts, last.end - 1)
         statements.append({
@@ -508,7 +391,6 @@ def build_parsing_lab(source_code, tokens=None, language=None):
             "tokens": terminals,
             **tables,
             "ll1_trace": _ll_trace(terminals, ll, compact),
-            "lr1_trace": _lr_trace(terminals, lr_rules, tables["lr1_action"], tables["lr1_goto"], compact),
         })
     return {"statements": statements, "empty": False}
 
@@ -616,24 +498,22 @@ def _cfg_input(input_string, terminals):
     return (*tokens, "$")
 
 
-def _trace_details(trace, tokens, start, table, goto, *, is_lr):
+def _trace_details(trace, tokens, start, table):
     """Attach table coordinates and changes to the tree visible before each action."""
-    frontier = [] if is_lr else ["start"]
-    new_nodes = [] if is_lr else [{"id": "start", "symbol": start}]
+    frontier = ["start"]
+    new_nodes = [{"id": "start", "symbol": start}]
     new_edges = []
     for row in trace:
         step, action = row["step"], row["action"]
         lookahead = tokens[row["input_index"]]
-        state = row["state_stack"][-1] if is_lr else row["stack"][-1]
+        symbol = row["stack"][-1]
         production = row.get("production")
         rule = _production((production["head"], production["body"])) if production else None
-        table_cell = ({"table": "ACTION" if is_lr else "M", "row": state, "column": lookahead,
-                       "value": table[state].get(lookahead)} if state in table else None)
+        table_cell = ({"table": "M", "row": symbol, "column": lookahead,
+                       "value": table[symbol].get(lookahead)} if symbol in table else None)
         row.update(lookahead=lookahead, remaining_input=row["input"], action_type=action.upper(),
                    rule_used=rule, table_cell=table_cell, tree_nodes=new_nodes, tree_edges=new_edges)
         new_nodes, new_edges = [], []
-        if is_lr:
-            row["stack"] = row["state_stack"]
         if action == "Expand":
             parent = frontier.pop()
             body = production["body"]
@@ -642,40 +522,18 @@ def _trace_details(trace, tokens, start, table, goto, *, is_lr):
             new_edges = [{"from": parent, "to": node["id"]} for node in new_nodes]
             if body:
                 frontier.extend(node["id"] for node in reversed(new_nodes))
-            row["explanation"] = f"With {state} on top and lookahead {lookahead!r}, expand using {rule}."
+            row["explanation"] = f"With {symbol} on top and lookahead {lookahead!r}, expand using {rule}."
         elif action == "Match":
             new_nodes = [{"id": frontier.pop(), "symbol": lookahead, "matched": True}]
             row["explanation"] = f"The top terminal matches {lookahead!r}. Pop it and advance the input."
-        elif action == "Shift":
-            frontier.append(step)
-            new_nodes = [{"id": step, "symbol": lookahead, "matched": True}]
-            row["explanation"] = f"ACTION shifts {lookahead!r} from {state} into {row['target']}."
-        elif action == "Reduce":
-            count = len(production["body"])
-            previous_state = row["state_stack"][-count - 1]
-            head = production["head"]
-            row["goto_cell"] = {"table": "GOTO", "row": previous_state, "column": head,
-                                "value": goto[previous_state][head]}
-            children = frontier[-count:] if count else [f"{step}-epsilon"]
-            if count:
-                del frontier[-count:]
-            else:
-                new_nodes.append({"id": children[0], "symbol": EPSILON})
-            frontier.append(step)
-            new_nodes.append({"id": step, "symbol": head})
-            new_edges = [{"from": step, "to": child} for child in children]
-            row["explanation"] = f"Reduce by {rule}. GOTO from {previous_state} on {head} enters {row['target']}."
         elif action == "Accept":
             row["explanation"] = f"The input is complete and the parser has recognized {start}."
         else:
             row["explanation"] = row["detail"]
 
 
-def parse_custom_cfg(grammar_text, input_string, mode):
+def parse_custom_cfg(grammar_text, input_string):
     """Build one deterministic parser and run it against a custom input."""
-    mode = mode.lower().replace("(", "").replace(")", "")
-    if mode not in {"ll1", "lr1"}:
-        raise ValueError("Parser mode must be LL(1) or LR(1).")
     if len(grammar_text) > 12_000 or len(input_string) > 4096:
         raise ValueError("Grammar or input exceeds the lab's size limit.")
     original = _read_cfg(grammar_text)
@@ -687,45 +545,26 @@ def parse_custom_cfg(grammar_text, input_string, mode):
     tokens = _cfg_input(input_string, terminals)
     columns = [*sorted(terminals | (set(tokens) - {"$"})), "$"]
     conflicts = {}
-    is_lr = mode == "lr1"
-    ll_display, lr_action, lr_goto, transformed = {}, {}, {}, []
-    if is_lr:
-        augmented = start + "'"
-        while augmented in nonterminals or augmented in terminals:
-            augmented += "'"
-        effective = ((augmented, (start,)), *original)
-        lr_action, lr_goto = _lr_tables(effective, conflicts=conflicts, state_limit=256, item_limit=12_000)
-        first, follow = _first_follow(effective, augmented)
-        normalize = str
-        display = {state: row.copy() for state, row in lr_action.items()}
-    else:
-        effective, transformed = _remove_direct_recursion(original)
-        sets, ll_table = _ll_tables(effective, start=start, conflicts=conflicts)
-        first = {head: values["first"] for head, values in sets.items()}
-        follow = {head: values["follow"] for head, values in sets.items()}
-        normalize = _production
-        display = ll_display = {head: {terminal: _production(rule) for terminal, rule in row.items()}
-                                for head, row in ll_table.items()}
-    first = {head: sorted(values) for head, values in first.items()}
-    follow = {head: sorted(values) for head, values in follow.items()}
+    effective, transformed = _remove_direct_recursion(original)
+    sets, ll_table = _ll_tables(effective, start=start, conflicts=conflicts)
+    first = {head: values["first"] for head, values in sets.items()}
+    follow = {head: values["follow"] for head, values in sets.items()}
+    display = {head: {terminal: _production(rule) for terminal, rule in row.items()}
+               for head, row in ll_table.items()}
     conflict_list = []
     for (row, column), values in sorted(conflicts.items()):
-        alternatives = [normalize(value) for value in values]
+        alternatives = [_production(value) for value in values]
         display[row][column] = " / ".join(alternatives)
         conflict_list.append({"row": row, "column": column, "alternatives": alternatives})
     if conflict_list:
-        parser_name = "LR(1)" if is_lr else "LL(1)"
-        detail = f"The grammar has {len(conflict_list)} {parser_name} table conflict(s). Resolve them to run this parser."
-        stack = {"state_stack": ["I0"], "symbol_stack": []} if is_lr else {"stack": ["$", start]}
-        trace = [dict(step=1, input_index=0, input=tokens, action="Error", detail=detail, **stack)]
-    elif is_lr:
-        trace = _lr_trace(tokens, effective, lr_action, lr_goto, False, limit=640)
+        detail = f"The grammar has {len(conflict_list)} LL(1) table conflict(s). Resolve them to run this parser."
+        trace = [dict(step=1, input_index=0, input=tokens, action="Error", detail=detail, stack=["$", start])]
     else:
         trace = _ll_trace(tokens, ll_table, False, start=start, limit=640)
-    _trace_details(trace, tokens, start, display, lr_goto, is_lr=is_lr)
+    _trace_details(trace, tokens, start, display)
     if conflict_list:
         cell = conflict_list[0]
-        trace[0]["table_cell"] = {"table": "ACTION" if is_lr else "M", "row": cell["row"],
+        trace[0]["table_cell"] = {"table": "M", "row": cell["row"],
                                   "column": cell["column"], "value": display[cell["row"]][cell["column"]]}
     final = trace[-1]
     accepted = final["action"] == "Accept"
@@ -737,10 +576,10 @@ def parse_custom_cfg(grammar_text, input_string, mode):
         status = f"Syntax Error at token {final['lookahead']!r}. {final['detail']}"
     grammar = [_production(rule) for rule in effective]
     return {
-        "accepted": accepted, "status_message": status, "mode": mode, "start": start,
+        "accepted": accepted, "status_message": status, "start": start,
         "original_grammar": [_production(rule) for rule in original],
         "effective_grammar": grammar, "transformed_nonterminals": transformed,
         "first_sets": first, "follow_sets": follow, "tokens": tokens, "terminals": columns,
-        "table": {"action": display, "goto": lr_goto} if is_lr else ll_display,
+        "table": display,
         "trace": trace, "tree_format": "delta", "conflicts": conflict_list,
     }

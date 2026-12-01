@@ -64,13 +64,12 @@ class CompileRequest(BaseModel):
 class ParseCFGRequest(BaseModel):
     grammar_text: str = Field(max_length=12_000)
     input_string: str = Field(max_length=4096)
-    mode: str = Field(max_length=16)
 
 
 @app.post("/api/parse-cfg")
 def parse_cfg(request: ParseCFGRequest):
     try:
-        return parse_custom_cfg(request.grammar_text, request.input_string, request.mode)
+        return parse_custom_cfg(request.grammar_text, request.input_string)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
