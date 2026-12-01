@@ -19,11 +19,13 @@ const syntaxDependentStages = ['parser', 'll1', 'lr1', 'semantic', 'tac', 'codeg
 const semanticDependentStages = ['tac', 'codegen']
 const sidebarSections = [
   ['analysis', 'Compiler Analysis', [
-    ['lexer', 'Lexical Analyzer', ScanLine],
-    ['ll1', 'LL(1) Parser', Workflow],
-    ['lr1', 'LR(1) Parser', Layers3],
+    ['lexer', 'Tokens', ScanLine],
     ['parser', 'AST', GitFork],
     ['semantic', 'Symbol Table', ListChecks],
+  ]],
+  ['grammar', 'Grammar & Parsing', [
+    ['ll1', 'LL(1) Parser', Workflow],
+    ['lr1', 'LR(1) Parser', Layers3],
     ['tac', 'TAC IR', ListTree],
   ]],
   ['output', 'Auto-Fix & Codegen', [
