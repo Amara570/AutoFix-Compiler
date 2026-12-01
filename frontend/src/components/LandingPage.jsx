@@ -13,7 +13,7 @@ const stages = [
 
 const capabilities = [
   { id: 'lexer', title: 'Dual-Mode Python & .af Support', icon: Code2, detail: 'Paste standard Python code or .af scripts with automatic syntax detection and live Monaco diagnostics.' },
-  { id: 'parser', title: 'Interactive AST Graph (TB & LR)', icon: GitFork, detail: 'Explore hierarchical syntax trees with smooth orientation morphing, step-by-step build animation, and text tree sync.' },
+  { id: 'parser', title: 'Interactive AST Graph', icon: GitFork, detail: 'Read the collapsible text tree or build a top-to-bottom graph step by step.' },
   { id: 'semantic', title: 'Searchable Token & Symbol Tables', icon: Table2, detail: 'Inspect lexical spans, variable types, scope levels (Lvl 0 / Lvl 1), initialization status, and reference counts.' },
   { id: 'tac', title: 'Three-Address Code (TAC IR)', icon: ListTree, detail: 'Lower high-level statements, loops, and branches into numbered intermediate instructions with temporaries and labels.' },
   { id: 'fix', title: 'Multi-Pass AI Auto-Fixer', icon: Sparkles, detail: 'Automatically repair missing colons, unclosed brackets, variable typos, division by zero, and dead branches with side-by-side diffs.' },

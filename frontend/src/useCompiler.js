@@ -4,6 +4,7 @@ export default function useCompiler(code, autoFix, enabled, sourceRef) {
   const [result, setResult] = useState(null)
   const [status, setStatus] = useState('Ready')
   const [running, setRunning] = useState(false)
+  const [compilationId, setCompilationId] = useState(0)
   const latest = useRef({ autoFix, enabled })
   const pending = useRef(null)
   const timer = useRef(null)
@@ -30,6 +31,7 @@ export default function useCompiler(code, autoFix, enabled, sourceRef) {
     pending.current?.controller.abort()
     const job = { controller: new AbortController(), manual: runOutput, input: snapshot }
     pending.current = job
+    setCompilationId(id => id + 1)
     if (runOutput) setRunning(true)
     setStatus(runOutput ? 'Running' : 'Compiling')
     try {
@@ -82,7 +84,7 @@ export default function useCompiler(code, autoFix, enabled, sourceRef) {
   useEffect(() => () => pending.current?.controller.abort(), [])
   const run = useCallback(() => request(true), [request])
   const analyze = useCallback(repairOverride => request(false, repairOverride), [request])
-  return { result, current: matches(result?.input, { code, autoFix }), status, running, run, analyze, reset }
+  return { result, current: matches(result?.input, { code, autoFix }), status, running, compilationId, run, analyze, reset }
 }
 
 function matches(a, b) {

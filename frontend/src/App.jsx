@@ -329,7 +329,8 @@ export default function App() {
               requestAnimationFrame(() => phaseHeadingRef.current?.focus({ preventScroll: true }))
             }} /> : <>
           {stage === 'parser' && <Suspense fallback={<section className="panel empty-state" role="status">Loading AST inspector…</section>}>
-            <AstGraphCanvas theme={theme} tree={result?.ast_tree} selectLine={selectLine} highlightLine={highlightLine} />
+            <AstGraphCanvas theme={theme} tree={result?.ast_tree} sourceCode={code} compilationId={compiler.compilationId}
+              compiling={running || status === 'Compiling'} selectLine={selectLine} highlightLine={highlightLine} />
           </Suspense>}
           {(stage === 'll1' || stage === 'lr1') && <Suspense fallback={<section className="panel empty-state" role="status">Loading parser…</section>}>
             <ParsingLabView statements={statements} lab={activeStatement} isLR={stage === 'lr1'}
