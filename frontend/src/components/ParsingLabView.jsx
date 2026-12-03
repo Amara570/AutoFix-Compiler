@@ -624,9 +624,22 @@ export default function ParsingLabView({ lab: editorLab, statements, sourceCode,
         body: JSON.stringify({ grammar_text: grammarText, input_string: inputString }),
         signal: controller.signal,
       })
-      const payload = await response.json()
+      const text = await response.text()
+      let payload
+      try {
+        payload = JSON.parse(text)
+      } catch {
+        throw new Error(response.ok
+          ? 'The grammar API returned an invalid response.'
+          : `Grammar API request failed (${response.status}). ${text}`.trim())
+      }
       if (!response.ok) {
-        throw new Error(typeof payload.detail === 'string' ? payload.detail : 'Check the grammar and input length, then try again.')
+        const detail = Array.isArray(payload?.detail)
+          ? payload.detail.map(issue => issue.msg).join(' ')
+          : payload?.detail
+        throw new Error(typeof detail === 'string' && detail
+          ? detail
+          : `Grammar API request failed (${response.status}).`)
       }
       if (controller.signal.aborted) return
       if (repair) {
@@ -634,7 +647,7 @@ export default function ParsingLabView({ lab: editorLab, statements, sourceCode,
         setInput(inputString)
         setSample('')
         setSourceMode('custom')
-        setShowTable(true)
+        setShowTable(false)
       }
       setCustomResult(customLab(payload))
     } catch (failure) {

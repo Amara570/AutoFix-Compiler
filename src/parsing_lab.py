@@ -556,18 +556,60 @@ def _cfg_symbol_text(symbol):
     return symbol
 
 
-def autofix_cfg(grammar_text: str):
-    """Eliminate direct left recursion and factor common prefixes."""
-    if len(grammar_text) > 12_000:
-        raise ValueError("Grammar exceeds the lab's size limit.")
-    rules = _read_cfg(grammar_text)
-    occupied = {symbol for head, body in rules for symbol in (head, *body)}
-    grouped = {}
-    for head, body in rules:
-        grouped.setdefault(head, []).append(body)
+def _rule_order(grouped):
+    """Visit leading dependencies first, keeping the start production first in the output."""
+    visited = set()
+    order = []
 
-    fixes = []
-    for head, bodies in tuple(grouped.items()):
+    def visit(head):
+        if head in visited:
+            return
+        visited.add(head)
+        for body in grouped[head]:
+            if body and body[0] in grouped:
+                visit(body[0])
+        order.append(head)
+
+    for head in grouped:
+        visit(head)
+    return order
+
+
+def _eliminate_left_recursion(grouped, occupied, fixes):
+    order = _rule_order(grouped)
+    for index, head in enumerate(order):
+        bodies = grouped[head]
+        for earlier in order[:index]:
+            if not any(body[:1] == (earlier,) for body in bodies):
+                continue
+            # Substitute only a leading dependency that can return to this head.
+            pending = [earlier]
+            visited = set()
+            while pending:
+                symbol = pending.pop()
+                if symbol == head:
+                    break
+                if symbol not in visited:
+                    visited.add(symbol)
+                    pending.extend(body[0] for body in grouped[symbol] if body and body[0] in grouped)
+            else:
+                continue
+            expanded = dict.fromkeys(
+                replacement
+                for body in bodies
+                for replacement in (
+                    ((*prefix, *body[1:]) for prefix in grouped[earlier])
+                    if body[:1] == (earlier,) else (body,)
+                )
+            )
+            if len(expanded) > 160:
+                raise ValueError("Left-recursion elimination exceeds the lab's production limit.")
+            updated = list(expanded)
+            if updated != bodies:
+                fixes.append(f"Substituted {earlier} in {head} to eliminate indirect left recursion.")
+                bodies = updated
+                grouped[head] = bodies
+
         recursive = [body[1:] for body in bodies if body[:1] == (head,)]
         bases = [body for body in bodies if body[:1] != (head,)]
         if not recursive or not bases:
@@ -582,6 +624,29 @@ def autofix_cfg(grammar_text: str):
         alternatives = " | ".join(" ".join(body) or EPSILON for body in bodies)
         fixes.append(f"Eliminated direct left recursion on {head} -> {alternatives}.")
 
+
+def _reachable_heads(grouped, roots):
+    reachable = set()
+    pending = list(roots)
+    while pending:
+        head = pending.pop()
+        if head in reachable:
+            continue
+        reachable.add(head)
+        pending.extend(symbol for body in grouped[head] for symbol in body if symbol in grouped)
+    return reachable
+
+
+def _prune_unreachable(grouped, roots, fixes):
+    reachable = _reachable_heads(grouped, roots)
+    removed = [head for head in grouped if head not in reachable]
+    if removed:
+        for head in removed:
+            del grouped[head]
+        fixes.append(f"Removed unreachable nonterminals after left-recursion elimination: {', '.join(removed)}.")
+
+
+def _factor_prefixes(grouped, occupied, fixes):
     pending = deque(grouped)
     while pending:
         head = pending.popleft()
@@ -604,13 +669,45 @@ def autofix_cfg(grammar_text: str):
         fixes.append(f"Left-factored common prefix {' '.join(prefix)!r} on {head} into {helper}.")
         pending.extend((head, helper))
 
-    if not fixes:
-        return {"fixed_grammar": grammar_text, "applied_fixes": fixes}
-    fixed = "\n".join(
+def autofix_cfg(grammar_text: str, input_string: str = ""):
+    """Repair supported CFG issues and analyze the resulting grammar and input."""
+    if len(grammar_text) > 12_000:
+        raise ValueError("Grammar exceeds the lab's size limit.")
+    rules = _read_cfg(grammar_text)
+    occupied = {symbol for head, body in rules for symbol in (head, *body)}
+    grouped = {}
+    for head, body in rules:
+        grouped.setdefault(head, []).append(body)
+
+    start = rules[0][0]
+    initially_reachable = _reachable_heads(grouped, (start,))
+    roots = (start, *(head for head in grouped if head not in initially_reachable))
+    fixes = []
+    seen = set()
+    for _ in range(160):
+        signature = tuple((head, tuple(bodies)) for head, bodies in grouped.items())
+        if signature in seen:
+            break
+        seen.add(signature)
+        before = len(fixes)
+        _eliminate_left_recursion(grouped, occupied, fixes)
+        if len(fixes) > before:
+            _prune_unreachable(grouped, roots, fixes)
+        _factor_prefixes(grouped, occupied, fixes)
+        if len(fixes) == before:
+            break
+        if sum(map(len, grouped.values())) > 160 or any(
+            len(body) > 24 for bodies in grouped.values() for body in bodies
+        ):
+            raise ValueError("Grammar repair exceeds the lab's production limits.")
+
+    fixed = grammar_text if not fixes else "\n".join(
         f"{head} -> " + " | ".join(" ".join(map(_cfg_symbol_text, body)) or EPSILON for body in bodies)
         for head, bodies in grouped.items()
     )
-    return {"fixed_grammar": fixed, "applied_fixes": fixes}
+    analysis = parse_custom_cfg(fixed, input_string)
+    return {"fixed_grammar": fixed, "applied_fixes": fixes, **analysis,
+            "first": analysis["first_sets"], "follow": analysis["follow_sets"]}
 
 
 def _cfg_input(input_string, terminals):
@@ -693,7 +790,15 @@ def parse_custom_cfg(grammar_text, input_string):
             status = final["detail"]
         else:
             status = f"Syntax Error at token {final['lookahead']!r}. {final['detail']}"
-        parsing = {"accepted": accepted, "status_message": status, "trace": trace, "tree_format": "delta"}
+        nodes = {}
+        edges = []
+        for row in trace:
+            for node in row["tree_nodes"]:
+                nodes[node["id"]] = node
+            edges.extend(row["tree_edges"])
+        tree = {"root": "start", "nodes": list(nodes.values()), "edges": edges}
+        parsing = {"accepted": accepted, "status_message": status, "trace": trace,
+                   "tree_format": "delta", "parse_tree": tree}
     grammar = [_production(rule) for rule in original]
     return {
         **parsing,

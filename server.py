@@ -77,9 +77,7 @@ def parse_cfg(request: ParseCFGRequest):
 @app.post("/api/autofix-cfg")
 def repair_cfg(request: ParseCFGRequest):
     try:
-        repair = autofix_cfg(request.grammar_text)
-        analysis = parse_custom_cfg(repair["fixed_grammar"], request.input_string)
-        return {**repair, **analysis}
+        return autofix_cfg(request.grammar_text, request.input_string)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
