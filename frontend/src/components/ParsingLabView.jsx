@@ -3,7 +3,7 @@ import { ArrowRight, Layers3, ListTree, ScanLine } from 'lucide-react'
 import '../index.css'
 
 const grammarSamples = [
-  { title: "Arithmetic Expressions (E → T E')", grammar: 'E -> E + T | T\nT -> T * F | F\nF -> ( E ) | id | num', input: 'id + num * id' },
+  { title: "Arithmetic Expressions (E → T E')", grammar: "E -> T E'\nE' -> + T E' | eps\nT -> F T'\nT' -> * F T' | eps\nF -> ( E ) | id | num", input: 'id + num * id' },
   { title: 'Balanced Parentheses (S → ( S ) S | ε)', grammar: 'S -> ( S ) S | eps', input: '( ( ) )' },
   { title: 'Context-Free a^n b^n (S → a S b | ε)', grammar: 'S -> a S b | eps', input: 'a a b b' },
   { title: 'If-Else Statement Grammar', grammar: 'S -> if ( id ) id Else\nElse -> else id | eps', input: 'if ( id ) id else id' },
@@ -166,6 +166,11 @@ function Decision({ row, lookahead, playing }) {
       after = 'Input accepted'
       explanation = 'The parser reached the end marker after recognizing the statement.'
       break
+    case 'Conflict':
+      before = 'Check grammar'
+      after = 'Stop parsing'
+      explanation = row.detail
+      break
     case 'Error':
       before = `Read ${lookahead}`
       after = 'Stop parsing'
@@ -295,7 +300,15 @@ function activeLookup(row, lab) {
   return Object.hasOwn(lab.ll1_table, symbol) ? { predictive: { row: symbol, column: terminal } } : {}
 }
 
-function Matrix({ title, rowLabel, columns, rows, active }) {
+function cellKey(row, column) {
+  return JSON.stringify([row, column])
+}
+
+function conflictKeys(lab) {
+  return new Set(lab.conflicts?.map(({ non_terminal, terminal }) => cellKey(non_terminal, terminal)))
+}
+
+function Matrix({ title, rowLabel, columns, rows, active, conflicts }) {
   const viewport = useRef(null)
   const cell = useRef(null)
   useEffect(() => {
@@ -310,7 +323,7 @@ function Matrix({ title, rowLabel, columns, rows, active }) {
       {Array.from({ length: Math.ceil(columns.length / 5) }, (_, index) => {
         const part = columns.slice(index * 5, (index + 1) * 5)
         return <Matrix key={index} title={`${title} · ${part.join(' ')}`} rowLabel={rowLabel}
-          columns={part} rows={rows} active={part.includes(active?.column) ? active : undefined} />
+          columns={part} rows={rows} conflicts={conflicts} active={part.includes(active?.column) ? active : undefined} />
       })}
     </div>
   }
@@ -324,8 +337,17 @@ function Matrix({ title, rowLabel, columns, rows, active }) {
         <th scope="row" className={label === active?.row ? 'sim-lookup-axis' : undefined}>{label}</th>
         {columns.map(column => {
           const highlighted = label === active?.row && column === active?.column
+          const value = cells[column]
+          const productions = Array.isArray(value) ? value : value == null ? [] : [value]
+          const conflict = productions.length > 1 || conflicts?.has(cellKey(label, column))
+          const classes = [highlighted && 'sim-lookup-cell', conflict && 'parsing-conflict-cell'].filter(Boolean).join(' ')
           return <td key={column} ref={highlighted ? cell : null} aria-current={highlighted ? 'true' : undefined}
-            className={highlighted ? 'sim-lookup-cell' : undefined}>{cells[column] ?? '—'}</td>
+            className={classes || undefined}>
+            {conflict ? <>
+              <span className="parsing-conflict-badge">CONFLICT</span>
+              <ul className="parsing-conflict-rules">{productions.map(rule => <li key={rule}>{rule}</li>)}</ul>
+            </> : productions[0] ?? '—'}
+          </td>
         })}
       </tr>)}</tbody>
     </table>
@@ -340,7 +362,7 @@ function firstFollowRows(lab) {
 
 function LiveLookup({ lab, lookup, row, initiallyOpen }) {
   const miniMatrix = (title, label, selection, matrix) => <Matrix title={title} rowLabel={label}
-    columns={[selection.column]} rows={{ [selection.row]: matrix[selection.row] }} active={selection} />
+    columns={[selection.column]} rows={{ [selection.row]: matrix[selection.row] }} active={selection} conflicts={conflictKeys(lab)} />
   const { predictive } = lookup
   return <details className="sim-card sim-lookup" open={initiallyOpen || undefined}>
     <summary>Live Table Lookup</summary>
@@ -353,6 +375,7 @@ function LiveLookup({ lab, lookup, row, initiallyOpen }) {
       {!predictive && <p>{row.action === 'Match'
         ? 'The stack terminal matches the lookahead directly.'
         : row.action === 'Accept' ? 'The stack and input both reached the end marker.'
+        : row.action === 'Conflict' ? row.detail
         : 'A terminal mismatch stopped the parser before a table lookup.'}</p>}
     </div>
   </details>
@@ -436,7 +459,8 @@ function ParsingTables({ lab, lookup }) {
       <h4>LL(1) Parsing Table</h4>
       <Matrix title="FIRST / FOLLOW" rowLabel="Nonterminal" columns={['FIRST', 'FOLLOW']} rows={sets}
         active={lookup.predictive && { row: lookup.predictive.row }} />
-      <Matrix title="Predictive Parsing Matrix" rowLabel="Nonterminal" columns={lab.terminals} rows={lab.ll1_table} active={lookup.predictive} />
+      <Matrix title="Predictive Parsing Matrix" rowLabel="Nonterminal" columns={lab.terminals} rows={lab.ll1_table}
+        active={lookup.predictive} conflicts={conflictKeys(lab)} />
   </section>
 }
 
@@ -540,12 +564,22 @@ function GrammarVerdict({ lab }) {
     : 'border-amber-400/[.45] bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200'
   return <div role="status" className={`rounded-lg border px-3 py-2 text-xs ${tone}`}>
     <strong>{lab.accepted ? 'ACCEPTED ✓' : 'REJECTED ✗'}</strong> — {lab.status_message}
-    {!!lab.conflicts.length && <ul className="mt-2 space-y-1 font-mono [overflow-wrap:anywhere]">
-      {lab.conflicts.map(({ row, column, alternatives }) => <li key={JSON.stringify([row, column])}>
-        [{row}, {column}]: {alternatives.join(' / ')}
-      </li>)}
-    </ul>}
   </div>
+}
+
+function GrammarDiagnostics({ lab }) {
+  const { grammar_warnings: warnings = [], conflicts = [] } = lab
+  if (lab.is_ll1 !== false && !warnings.length && !conflicts.length) return null
+
+  return <section role="alert" className="parsing-diagnostics">
+    <h4>Grammar is not LL(1)</h4>
+    <ul>
+      {warnings.map(({ type, message }) => <li key={message}><strong>{type}</strong> · {message}</li>)}
+      {conflicts.map(({ non_terminal, terminal, type }) => <li key={cellKey(non_terminal, terminal)}>
+        <strong>LL(1) Table Conflict</strong> · <code>M[{non_terminal}, {terminal}]</code> · {type}
+      </li>)}
+    </ul>
+  </section>
 }
 
 export default function ParsingLabView({ lab: editorLab, statements, sourceCode, selection, onStatementChange }) {
@@ -637,11 +671,8 @@ export default function ParsingLabView({ lab: editorLab, statements, sourceCode,
         <h3>Active CFG Rules</h3>
         {rules.length ? <Grammar rules={rules} activeRule={activeRule} />
           : <p>{custom ? 'Parse the grammar to see its active productions.' : 'Select an editor statement to see its grammar.'}</p>}
-        {!!lab?.transformed_nonterminals?.length && <details className="sim-lookup">
-          <summary>Original CFG before left recursion elimination</summary>
-          <Grammar rules={lab.original_grammar} />
-        </details>}
       </section>
+      {lab && <GrammarDiagnostics lab={lab} />}
       {lab && (showTable ? <>
         <ParsingTables lab={lab} lookup={lookup} />
         <details className="sim-card sim-history">

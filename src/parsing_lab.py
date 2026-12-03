@@ -2,7 +2,7 @@
 
 import ast
 from bisect import bisect_right
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import replace
 from functools import lru_cache
 import re
@@ -186,17 +186,6 @@ def _first_sets(rules):
     return first
 
 
-def _put(row, symbol, value, *, conflicts=None, key=None):
-    existing = row.setdefault(symbol, value)
-    if existing == value:
-        return
-    if conflicts is None:
-        raise ValueError(f"Parsing table conflict on {symbol}")
-    entries = conflicts.setdefault((key, symbol), [existing])
-    if value not in entries:
-        entries.append(value)
-
-
 def _first_follow(rules, start):
     first = _first_sets(rules)
     follow = {head: set() for head in first}
@@ -217,59 +206,147 @@ def _first_follow(rules, start):
     return first, follow
 
 
-def _ll_tables(rules, *, start="S", conflicts=None):
+def _grammar_warnings(rules, first):
+    warnings = []
+    corners = {head: set() for head in first}
+    prefixes = defaultdict(list)
+    direct = set()
+    for rule in rules:
+        head, body = rule
+        if body:
+            prefixes[head, body[0]].append(rule)
+        if body[:1] == (head,):
+            direct.add(head)
+        for symbol in body:
+            if symbol not in first:
+                break
+            corners[head].add(symbol)
+            if EPSILON not in first[symbol]:
+                break
+
+    for head, leading in corners.items():
+        if head in leading:
+            kind = "Direct" if head in direct else "Nullable-prefix"
+            warnings.append({"type": "Left Recursion", "non_terminal": head,
+                             "message": f"{kind} left recursion lets {head} expand to itself before consuming a terminal, which prevents LL(1) prediction."})
+        queue = deque((symbol,) for symbol in sorted(leading - {head}))
+        visited = set(leading) | {head}
+        while queue:
+            path = queue.popleft()
+            next_symbols = corners[path[-1]]
+            if head in next_symbols:
+                cycle = " → ".join((head, *path, head))
+                warnings.append({"type": "Left Recursion", "non_terminal": head,
+                                 "message": f"Indirect left recursion follows {cycle} before consuming a terminal, which prevents LL(1) prediction."})
+                break
+            for symbol in sorted(next_symbols - visited):
+                visited.add(symbol)
+                queue.append((*path, symbol))
+
+    for (head, _), alternatives in prefixes.items():
+        if len(alternatives) < 2:
+            continue
+        bodies = [body for _, body in alternatives]
+        prefix = []
+        for symbols in zip(*bodies):
+            if len(set(symbols)) > 1:
+                break
+            prefix.append(symbols[0])
+        shared = " ".join(prefix)
+        warnings.append({"type": "Left Factoring", "non_terminal": head, "prefix": prefix,
+                         "productions": [_production(rule) for rule in alternatives],
+                         "message": f"Alternatives for {head} share the prefix {shared!r}. Factor it out so the parser can choose after the shared prefix."})
+    return warnings
+
+
+def _ll_tables(rules, *, start="S"):
+    rules = tuple(dict.fromkeys(rules))
     first, follow = _first_follow(rules, start)
     table = {head: {} for head in first}
     for rule in rules:
         head, body = rule
         starts = _sequence_first(body, first)
-        lookaheads = starts - {EPSILON}
-        if EPSILON in starts:
-            lookaheads |= follow[head]
-        for terminal in lookaheads:
-            _put(table[head], terminal, rule, conflicts=conflicts, key=head)
+        for terminal in sorted((starts - {EPSILON}) | (follow[head] if EPSILON in starts else set())):
+            origins = set()
+            if terminal in starts:
+                origins.add("FIRST")
+            if EPSILON in starts and terminal in follow[head]:
+                origins.add("FOLLOW")
+            table[head].setdefault(terminal, {})[rule] = origins
+
+    conflicts = []
+    for head, row in table.items():
+        for terminal, cell in row.items():
+            if len(cell) > 1:
+                first_count = sum("FIRST" in origins for origins in cell.values())
+                kind = "FIRST/FIRST" if first_count > 1 else "FIRST/FOLLOW" if first_count else "FOLLOW/FOLLOW"
+                conflicts.append({"non_terminal": head, "terminal": terminal, "type": kind,
+                                  "productions": [_production(rule) for rule in cell]})
     sets = {head: {"first": sorted(first[head]), "follow": sorted(follow[head])} for head in first}
-    return sets, table
+    return sets, table, conflicts, _grammar_warnings(rules, first)
+
+
+def _display_table(table):
+    return {head: {terminal: [_production(rule) for rule in cell] for terminal, cell in row.items()}
+            for head, row in table.items()}
 
 
 @lru_cache(maxsize=128)
 def _tables(terminals, shape, closing):
     rules = _grammar(set(terminals), shape, closing)
-    first_follow, ll = _ll_tables(rules)
+    first_follow, ll, conflicts, warnings = _ll_tables(rules)
+    columns = set(terminals) | {terminal for row in ll.values() for terminal in row}
     payload = {
-        "terminals": (*terminals, "$"),
+        "terminals": (*sorted(columns - {"$"}), "$"),
         "grammar": [_production(rule) for rule in rules],
         "first_follow": first_follow,
-        "ll1_table": {head: {terminal: _production(rule) for terminal, rule in row.items()}
-                      for head, row in ll.items()},
+        "ll1_table": _display_table(ll),
+        "conflicts": conflicts,
+        "grammar_warnings": warnings,
+        "is_ll1": not (conflicts or warnings),
     }
     return ll, payload
 
 
-def _ll_trace(terminals, table, compact, *, start="S", limit=None):
+def _ll_trace(terminals, table, compact, *, start="S", limit=None, conflicts=(), warnings=()):
     stack = ["$", start]
     cursor = 0
     trace = []
     while True:
         symbol, lookahead = stack[-1], terminals[cursor]
-        if limit is not None and (len(trace) >= limit or len(stack) > 256):
+        cell = table.get(symbol, {}).get(lookahead, {})
+        conflict_cell = None
+        if len(cell) > 1:
+            action, detail = "Conflict", f"Ambiguous cell (multiple rules) for {symbol} with lookahead {lookahead!r}."
+            conflict_cell = {"non_terminal": symbol, "terminal": lookahead,
+                             "productions": [_production(rule) for rule in cell]}
+        elif conflicts:
+            conflict_cell = conflicts[0]
+            head, terminal = conflict_cell["non_terminal"], conflict_cell["terminal"]
+            action, detail = "Conflict", f"Ambiguous cell (multiple rules) at M[{head}, {terminal}]."
+        elif warnings:
+            action, detail = "Conflict", warnings[0]["message"]
+        elif limit is not None and (len(trace) >= limit or len(stack) > 256):
             action, detail = "Error", "The parser exceeded the lab's step or stack limit."
         elif symbol == lookahead and symbol not in table:
             action = "Accept" if symbol == "$" else "Match"
             detail = lookahead if action == "Match" else ""
         else:
-            rule = table.get(symbol, {}).get(lookahead)
-            if rule is None:
+            if not cell:
                 action, detail = "Error", f"No prediction for {symbol} with lookahead {lookahead}."
             else:
+                rule = next(iter(cell))
                 action, detail = "Expand", _production(rule)
         row = dict(step=len(trace) + 1, input_index=cursor, action=action, detail=detail)
+        if conflict_cell:
+            row["table_cell"] = {"table": "M", "row": conflict_cell["non_terminal"],
+                                 "column": conflict_cell["terminal"], "value": conflict_cell["productions"]}
         if limit is not None and action == "Expand":
             row["production"] = {"head": rule[0], "body": rule[1]}
         if not compact:
             row.update(stack=stack.copy(), input=terminals[cursor:])
         trace.append(row)
-        if action in {"Accept", "Error"}:
+        if action in {"Accept", "Error", "Conflict"}:
             return trace
         stack.pop()
         if action == "Match":
@@ -390,7 +467,8 @@ def build_parsing_lab(source_code, tokens=None, language=None):
             "expression": expression,
             "tokens": terminals,
             **tables,
-            "ll1_trace": _ll_trace(terminals, ll, compact),
+            "ll1_trace": _ll_trace(terminals, ll, compact, conflicts=tables["conflicts"],
+                                   warnings=tables["grammar_warnings"]),
         })
     return {"statements": statements, "empty": False}
 
@@ -453,34 +531,6 @@ def _read_cfg(grammar_text):
     return tuple(dict.fromkeys(productions))
 
 
-def _remove_direct_recursion(rules):
-    grouped = defaultdict(list)
-    occupied = {symbol for head, body in rules for symbol in (head, *body)}
-    for head, body in rules:
-        grouped[head].append(body)
-    effective, transformed = [], []
-    for head, bodies in grouped.items():
-        recursive = [body[1:] for body in bodies if body[:1] == (head,)]
-        base = [body for body in bodies if body[:1] != (head,)]
-        if not recursive or not base:
-            # Without a base case this nonterminal cannot derive a finite string.
-            effective.extend((head, body) for body in bodies)
-            continue
-        transformed.append(head)
-        recursive = [body for body in recursive if body]
-        if not recursive:
-            effective.extend((head, body) for body in base)
-            continue
-        tail = head + "'"
-        while tail in occupied:
-            tail += "'"
-        occupied.add(tail)
-        effective.extend((head, (*body, tail)) for body in base)
-        effective.extend((tail, (*body, tail)) for body in recursive)
-        effective.append((tail, ()))
-    return tuple(effective), transformed
-
-
 def _cfg_input(input_string, terminals):
     ordered = sorted(terminals, key=lambda symbol: (-len(symbol), symbol))
     remaining = input_string.strip()
@@ -512,7 +562,7 @@ def _trace_details(trace, tokens, start, table):
         table_cell = ({"table": "M", "row": symbol, "column": lookahead,
                        "value": table[symbol].get(lookahead)} if symbol in table else None)
         row.update(lookahead=lookahead, remaining_input=row["input"], action_type=action.upper(),
-                   rule_used=rule, table_cell=table_cell, tree_nodes=new_nodes, tree_edges=new_edges)
+                   rule_used=rule, table_cell=row.get("table_cell", table_cell), tree_nodes=new_nodes, tree_edges=new_edges)
         new_nodes, new_edges = [], []
         if action == "Expand":
             parent = frontier.pop()
@@ -544,42 +594,28 @@ def parse_custom_cfg(grammar_text, input_string):
         raise ValueError("The lab accepts up to 128 distinct grammar symbols.")
     tokens = _cfg_input(input_string, terminals)
     columns = [*sorted(terminals | (set(tokens) - {"$"})), "$"]
-    conflicts = {}
-    effective, transformed = _remove_direct_recursion(original)
-    sets, ll_table = _ll_tables(effective, start=start, conflicts=conflicts)
+    sets, ll_table, conflicts, warnings = _ll_tables(original, start=start)
     first = {head: values["first"] for head, values in sets.items()}
     follow = {head: values["follow"] for head, values in sets.items()}
-    display = {head: {terminal: _production(rule) for terminal, rule in row.items()}
-               for head, row in ll_table.items()}
-    conflict_list = []
-    for (row, column), values in sorted(conflicts.items()):
-        alternatives = [_production(value) for value in values]
-        display[row][column] = " / ".join(alternatives)
-        conflict_list.append({"row": row, "column": column, "alternatives": alternatives})
-    if conflict_list:
-        detail = f"The grammar has {len(conflict_list)} LL(1) table conflict(s). Resolve them to run this parser."
-        trace = [dict(step=1, input_index=0, input=tokens, action="Error", detail=detail, stack=["$", start])]
-    else:
-        trace = _ll_trace(tokens, ll_table, False, start=start, limit=640)
+    display = _display_table(ll_table)
+    trace = _ll_trace(tokens, ll_table, False, start=start, limit=640,
+                      conflicts=conflicts, warnings=warnings)
     _trace_details(trace, tokens, start, display)
-    if conflict_list:
-        cell = conflict_list[0]
-        trace[0]["table_cell"] = {"table": "M", "row": cell["row"],
-                                  "column": cell["column"], "value": display[cell["row"]][cell["column"]]}
     final = trace[-1]
     accepted = final["action"] == "Accept"
     if accepted:
         status = "Input string is valid according to the CFG."
-    elif conflict_list or final["detail"].startswith("The parser exceeded"):
+    elif final["action"] == "Conflict" or final["detail"].startswith("The parser exceeded"):
         status = final["detail"]
     else:
         status = f"Syntax Error at token {final['lookahead']!r}. {final['detail']}"
-    grammar = [_production(rule) for rule in effective]
+    grammar = [_production(rule) for rule in original]
     return {
         "accepted": accepted, "status_message": status, "start": start,
-        "original_grammar": [_production(rule) for rule in original],
-        "effective_grammar": grammar, "transformed_nonterminals": transformed,
+        "original_grammar": grammar,
+        "effective_grammar": grammar, "transformed_nonterminals": [],
         "first_sets": first, "follow_sets": follow, "tokens": tokens, "terminals": columns,
         "table": display,
-        "trace": trace, "tree_format": "delta", "conflicts": conflict_list,
+        "trace": trace, "tree_format": "delta", "conflicts": conflicts,
+        "grammar_warnings": warnings, "is_ll1": not (conflicts or warnings),
     }
