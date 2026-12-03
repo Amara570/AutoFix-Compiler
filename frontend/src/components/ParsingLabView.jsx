@@ -452,7 +452,7 @@ function Trace({ rows, step, tokens, start }) {
   </>
 }
 
-function ParsingTables({ lab, lookup }) {
+function ParsingTables({ lab, lookup = {} }) {
   const sets = firstFollowRows(lab)
 
   return <section className="parsing-card">
@@ -521,6 +521,7 @@ function GrammarDiagnostics({ lab, busy, onRepair }) {
         {busy === 'repair' ? 'Fixing grammar' : 'Auto-Fix Grammar'}
       </button>
     </div>
+    <p className="my-2">Parse tree and predictive trace are unavailable. Click Auto-Fix Grammar to resolve grammar issues.</p>
     <ul>
       {warnings.map(({ type, message }) => <li key={message}><strong>{type}</strong> · {message}</li>)}
       {conflicts.map(({ non_terminal, terminal, type }) => <li key={cellKey(non_terminal, terminal)}>
@@ -554,7 +555,8 @@ export default function ParsingLabView({ lab: editorLab, statements, sourceCode,
     setStep(0)
     setPlaying(false)
   }
-  const rows = lab?.ll1_trace
+  const canParse = lab?.is_ll1 === true && !lab.conflicts?.length && !lab.grammar_warnings?.length
+  const rows = canParse && lab.ll1_trace?.length ? lab.ll1_trace : null
   const last = rows ? rows.length - 1 : 0
   const current = Math.min(step, last)
   const tokens = lab?.tokens
@@ -665,7 +667,7 @@ export default function ParsingLabView({ lab: editorLab, statements, sourceCode,
         <button type="button" aria-pressed={!custom} onClick={() => changeMode('editor')}>Editor Code</button>
         <button type="button" aria-pressed={custom} onClick={() => changeMode('custom')}>Custom CFG &amp; Samples</button>
       </div>
-      {lab && <div className="sim-toolbar parsing-controls" role="group" aria-label="Simulator controls">
+      {row && <div className="sim-toolbar parsing-controls" role="group" aria-label="Simulator controls">
         <div className="sim-playback">
           <button type="button" disabled={step === 0} onClick={() => goTo(step - 1)}>◀ Prev</button>
           <button type="button" disabled={step >= last} onClick={() => goTo(step + 1)}>Step ▶</button>
@@ -694,7 +696,7 @@ export default function ParsingLabView({ lab: editorLab, statements, sourceCode,
         onSample={loadSample} onGrammar={value => editField(setGrammar, value)}
         onInput={value => editField(setInput, value)} onParse={() => submitGrammar('parse')} />}
       {error && <div role="alert" className="parsing-diagnostics">{error}</div>}
-      {custom && lab && <GrammarVerdict lab={lab} />}
+      {custom && row && <GrammarVerdict lab={lab} />}
       {custom && lab?.applied_fixes && <section role="status" className="sim-card grid gap-1">
         <h3>Grammar Repair Summary</h3>
         {lab.applied_fixes.length ? <ul className="list-disc space-y-1 pl-5 text-xs [overflow-wrap:anywhere]">
@@ -707,7 +709,8 @@ export default function ParsingLabView({ lab: editorLab, statements, sourceCode,
           : <p>{custom ? 'Parse the grammar to see its active productions.' : 'Select an editor statement to see its grammar.'}</p>}
       </section>
       {lab && <GrammarDiagnostics lab={lab} busy={busy} onRepair={() => submitGrammar('repair')} />}
-      {lab && (showTable ? <>
+      {lab && !row && <ParsingTables lab={lab} />}
+      {row && (showTable ? <>
         <ParsingTables lab={lab} lookup={lookup} />
         <details className="sim-card sim-history" open={lab.applied_fixes ? true : undefined}>
           <summary>Full Trace</summary>

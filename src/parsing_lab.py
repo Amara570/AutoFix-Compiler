@@ -10,6 +10,10 @@ import re
 from .lexer import Tokenizer
 
 EPSILON = "ε"
+_BLOCKED_ERROR = (
+    "Cannot construct LL(1) parse tree: grammar contains LL(1) conflicts, left recursion, "
+    "or common prefixes. Click 'Auto-Fix Grammar' to resolve."
+)
 LEVELS = (
     ("Or", ("or",)), ("And", ("and",)), ("Not", ("not",)),
     ("Compare", ("==", "!=", "<", "<=", ">", ">=", "is", "is not", "in", "not in")),
@@ -308,25 +312,16 @@ def _tables(terminals, shape, closing):
     return ll, payload
 
 
-def _ll_trace(terminals, table, compact, *, start="S", limit=None, conflicts=(), warnings=()):
+def _ll_trace(terminals, table, compact, *, start="S", limit=None):
     stack = ["$", start]
     cursor = 0
     trace = []
     while True:
         symbol, lookahead = stack[-1], terminals[cursor]
         cell = table.get(symbol, {}).get(lookahead, {})
-        conflict_cell = None
         if len(cell) > 1:
-            action, detail = "Conflict", f"Ambiguous cell (multiple rules) for {symbol} with lookahead {lookahead!r}."
-            conflict_cell = {"non_terminal": symbol, "terminal": lookahead,
-                             "productions": [_production(rule) for rule in cell]}
-        elif conflicts:
-            conflict_cell = conflicts[0]
-            head, terminal = conflict_cell["non_terminal"], conflict_cell["terminal"]
-            action, detail = "Conflict", f"Ambiguous cell (multiple rules) at M[{head}, {terminal}]."
-        elif warnings:
-            action, detail = "Conflict", warnings[0]["message"]
-        elif limit is not None and (len(trace) >= limit or len(stack) > 256):
+            return []
+        if limit is not None and (len(trace) >= limit or len(stack) > 256):
             action, detail = "Error", "The parser exceeded the lab's step or stack limit."
         elif symbol == lookahead and symbol not in table:
             action = "Accept" if symbol == "$" else "Match"
@@ -338,15 +333,12 @@ def _ll_trace(terminals, table, compact, *, start="S", limit=None, conflicts=(),
                 rule = next(iter(cell))
                 action, detail = "Expand", _production(rule)
         row = dict(step=len(trace) + 1, input_index=cursor, action=action, detail=detail)
-        if conflict_cell:
-            row["table_cell"] = {"table": "M", "row": conflict_cell["non_terminal"],
-                                 "column": conflict_cell["terminal"], "value": conflict_cell["productions"]}
         if limit is not None and action == "Expand":
             row["production"] = {"head": rule[0], "body": rule[1]}
         if not compact:
             row.update(stack=stack.copy(), input=terminals[cursor:])
         trace.append(row)
-        if action in {"Accept", "Error", "Conflict"}:
+        if action in {"Accept", "Error"}:
             return trace
         stack.pop()
         if action == "Match":
@@ -423,6 +415,11 @@ def _editor_column(source, line_start, offset):
     return len(source[line_start:offset].encode("utf-16-le", errors="surrogatepass")) // 2 + 1
 
 
+def _blocked_parse():
+    return {"trace": [], "parse_tree": None, "accepted": False,
+            "error": _BLOCKED_ERROR, "status_message": _BLOCKED_ERROR}
+
+
 def build_parsing_lab(source_code, tokens=None, language=None):
     if not source_code.strip():
         return {"statements": [], "empty": True}
@@ -456,6 +453,10 @@ def build_parsing_lab(source_code, tokens=None, language=None):
         terminals = (*kinds, "$")
         ll, tables = _tables(tuple(sorted(set(kinds))), shape, closing)
         compact = len(terminals) > 256
+        if tables["is_ll1"]:
+            parsing = {"ll1_trace": _ll_trace(terminals, ll, compact)}
+        else:
+            parsing = {**_blocked_parse(), "ll1_trace": []}
         end_line = bisect_right(line_starts, last.end - 1)
         statements.append({
             "id": f"line-{line}{suffix}",
@@ -467,8 +468,7 @@ def build_parsing_lab(source_code, tokens=None, language=None):
             "expression": expression,
             "tokens": terminals,
             **tables,
-            "ll1_trace": _ll_trace(terminals, ll, compact, conflicts=tables["conflicts"],
-                                   warnings=tables["grammar_warnings"]),
+            **parsing,
         })
     return {"statements": statements, "empty": False}
 
@@ -680,24 +680,27 @@ def parse_custom_cfg(grammar_text, input_string):
     first = {head: values["first"] for head, values in sets.items()}
     follow = {head: values["follow"] for head, values in sets.items()}
     display = _display_table(ll_table)
-    trace = _ll_trace(tokens, ll_table, False, start=start, limit=640,
-                      conflicts=conflicts, warnings=warnings)
-    _trace_details(trace, tokens, start, display)
-    final = trace[-1]
-    accepted = final["action"] == "Accept"
-    if accepted:
-        status = "Input string is valid according to the CFG."
-    elif final["action"] == "Conflict" or final["detail"].startswith("The parser exceeded"):
-        status = final["detail"]
-    else:
-        status = f"Syntax Error at token {final['lookahead']!r}. {final['detail']}"
+    is_ll1 = not (conflicts or warnings)
+    parsing = _blocked_parse()
+    if is_ll1:
+        trace = _ll_trace(tokens, ll_table, False, start=start, limit=640)
+        _trace_details(trace, tokens, start, display)
+        final = trace[-1]
+        accepted = final["action"] == "Accept"
+        if accepted:
+            status = "Input string is valid according to the CFG."
+        elif final["detail"].startswith("The parser exceeded"):
+            status = final["detail"]
+        else:
+            status = f"Syntax Error at token {final['lookahead']!r}. {final['detail']}"
+        parsing = {"accepted": accepted, "status_message": status, "trace": trace, "tree_format": "delta"}
     grammar = [_production(rule) for rule in original]
     return {
-        "accepted": accepted, "status_message": status, "start": start,
+        **parsing,
+        "start": start,
         "original_grammar": grammar,
         "effective_grammar": grammar, "transformed_nonterminals": [],
         "first_sets": first, "follow_sets": follow, "tokens": tokens, "terminals": columns,
         "table": display,
-        "trace": trace, "tree_format": "delta", "conflicts": conflicts,
-        "grammar_warnings": warnings, "is_ll1": not (conflicts or warnings),
+        "conflicts": conflicts, "grammar_warnings": warnings, "is_ll1": is_ll1,
     }
