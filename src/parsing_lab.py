@@ -531,6 +531,88 @@ def _read_cfg(grammar_text):
     return tuple(dict.fromkeys(productions))
 
 
+def _fresh_nonterminal(head, occupied):
+    base = head.rstrip("'\u2032")
+    if head.startswith("<"):
+        candidates = (f"<{head[1:-1]}_prime>",)
+    else:
+        candidates = (f"{head}'", f"{base}_prime")
+    for candidate in candidates:
+        if len(candidate) <= 64 and candidate not in occupied:
+            occupied.add(candidate)
+            return candidate
+    index = 1
+    while f"Grammar_prime{index}" in occupied:
+        index += 1
+    candidate = f"Grammar_prime{index}"
+    occupied.add(candidate)
+    return candidate
+
+
+def _cfg_symbol_text(symbol):
+    if (symbol in _EPSILON_ALIASES | {"|"} or symbol.startswith(('"', "'"))
+            or not _GRAMMAR_TOKEN.fullmatch(symbol)):
+        return repr(symbol)
+    return symbol
+
+
+def autofix_cfg(grammar_text: str):
+    """Eliminate direct left recursion and factor common prefixes."""
+    if len(grammar_text) > 12_000:
+        raise ValueError("Grammar exceeds the lab's size limit.")
+    rules = _read_cfg(grammar_text)
+    occupied = {symbol for head, body in rules for symbol in (head, *body)}
+    grouped = {}
+    for head, body in rules:
+        grouped.setdefault(head, []).append(body)
+
+    fixes = []
+    for head, bodies in tuple(grouped.items()):
+        recursive = [body[1:] for body in bodies if body[:1] == (head,)]
+        bases = [body for body in bodies if body[:1] != (head,)]
+        if not recursive or not bases:
+            continue
+        suffixes = [suffix for suffix in recursive if suffix]
+        if suffixes:
+            helper = _fresh_nonterminal(head, occupied)
+            grouped[head] = [(*body, helper) for body in bases]
+            grouped[helper] = [(*suffix, helper) for suffix in suffixes] + [()]
+        else:
+            grouped[head] = bases
+        alternatives = " | ".join(" ".join(body) or EPSILON for body in bodies)
+        fixes.append(f"Eliminated direct left recursion on {head} -> {alternatives}.")
+
+    pending = deque(grouped)
+    while pending:
+        head = pending.popleft()
+        bodies = grouped[head]
+        prefixes = defaultdict(list)
+        for body in bodies:
+            for length in range(1, len(body) + 1):
+                prefixes[body[:length]].append(body)
+        prefix = max((key for key, members in prefixes.items() if len(members) > 1),
+                     key=len, default=())
+        if not prefix:
+            continue
+        helper = _fresh_nonterminal(head, occupied)
+        selected = prefixes[prefix]
+        grouped[helper] = [body[len(prefix):] for body in selected]
+        selected_set = set(selected)
+        first = selected[0]
+        grouped[head] = [(*prefix, helper) if body == first else body
+                         for body in bodies if body == first or body not in selected_set]
+        fixes.append(f"Left-factored common prefix {' '.join(prefix)!r} on {head} into {helper}.")
+        pending.extend((head, helper))
+
+    if not fixes:
+        return {"fixed_grammar": grammar_text, "applied_fixes": fixes}
+    fixed = "\n".join(
+        f"{head} -> " + " | ".join(" ".join(map(_cfg_symbol_text, body)) or EPSILON for body in bodies)
+        for head, bodies in grouped.items()
+    )
+    return {"fixed_grammar": fixed, "applied_fixes": fixes}
+
+
 def _cfg_input(input_string, terminals):
     ordered = sorted(terminals, key=lambda symbol: (-len(symbol), symbol))
     remaining = input_string.strip()

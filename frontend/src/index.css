@@ -698,3 +698,15 @@
 :root:not([data-theme="dark"]) .parsing-diagnostics { background: #fffbeb; color: #78350f; }
 :root:not([data-theme="dark"]) .parsing-table-scroll td.parsing-conflict-cell { background: #ffe4e6; color: #881337; }
 :root:not([data-theme="dark"]) .parsing-action-conflict { color: #9f1239; }
+
+.parsing-repair-button {
+  padding: .375rem .75rem;
+  border: 1px solid #78350f;
+  border-radius: .375rem;
+  background: #fbbf24;
+  color: #451a03;
+  font-weight: 700;
+}
+.parsing-repair-button:hover:not(:disabled) { background: #fcd34d; }
+.parsing-repair-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.parsing-repair-button:disabled { cursor: wait; opacity: .65; }

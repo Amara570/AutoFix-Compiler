@@ -24,7 +24,7 @@ from src.codegen import CodeGenerator
 from src.ir_gen import IRGenerator, repaired_line_map
 from src.lexer import Tokenizer, token_end
 from src.parser import Parser, python_program
-from src.parsing_lab import build_parsing_lab, parse_custom_cfg
+from src.parsing_lab import autofix_cfg, build_parsing_lab, parse_custom_cfg
 from src.python_bridge import compile_python, parse_python, recover_python
 from src.python_fixer import repair_runtime_division
 from src.semantic import SemanticAnalyzer
@@ -70,6 +70,16 @@ class ParseCFGRequest(BaseModel):
 def parse_cfg(request: ParseCFGRequest):
     try:
         return parse_custom_cfg(request.grammar_text, request.input_string)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@app.post("/api/autofix-cfg")
+def repair_cfg(request: ParseCFGRequest):
+    try:
+        repair = autofix_cfg(request.grammar_text)
+        analysis = parse_custom_cfg(repair["fixed_grammar"], request.input_string)
+        return {**repair, **analysis}
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 

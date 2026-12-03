@@ -476,67 +476,13 @@ function customLab(payload) {
   }
 }
 
-function CustomGrammarForm({ onResult }) {
-  const [sample, setSample] = useState('0')
-  const [grammar, setGrammar] = useState(grammarSamples[0].grammar)
-  const [input, setInput] = useState(grammarSamples[0].input)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const request = useRef(null)
-
-  useEffect(() => () => request.current?.abort(), [])
-
-  function clearResult() {
-    request.current?.abort()
-    request.current = null
-    setBusy(false)
-    setError('')
-    onResult(null)
-  }
-
-  function loadSample(event) {
-    const choice = event.target.value
-    setSample(choice)
-    if (choice === '') return
-    clearResult()
-    setGrammar(grammarSamples[Number(choice)].grammar)
-    setInput(grammarSamples[Number(choice)].input)
-  }
-
-  async function parse(event) {
-    event.preventDefault()
-    clearResult()
-    const controller = new AbortController()
-    request.current = controller
-    setBusy(true)
-    try {
-      const response = await fetch((import.meta.env.VITE_API_URL || "").replace(/\/$/, "") + "/api/parse-cfg", {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ grammar_text: grammar, input_string: input }),
-        signal: controller.signal,
-      })
-      const payload = await response.json()
-      if (!response.ok) {
-        throw new Error(typeof payload.detail === 'string' ? payload.detail : 'Check the grammar and input length, then try again.')
-      }
-      if (!controller.signal.aborted) onResult(customLab(payload))
-    } catch (failure) {
-      if (!controller.signal.aborted) setError(failure.message)
-    } finally {
-      if (request.current === controller) {
-        request.current = null
-        setBusy(false)
-      }
-    }
-  }
-
+function CustomGrammarForm({ sample, grammar, input, busy, onSample, onGrammar, onInput, onParse }) {
   const field = 'w-full rounded-md border border-teal-400/25 bg-white dark:bg-[#050B0E] px-2 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100'
   const label = 'grid min-w-0 gap-1 text-xs font-medium text-teal-800 dark:text-teal-200'
-  return <form className="sim-card grid gap-2" onSubmit={parse}>
+  return <form className="sim-card grid gap-2" onSubmit={event => { event.preventDefault(); onParse() }}>
     <label className={label}>
       Grammar sample
-      <select className={field} value={sample} onChange={loadSample}>
+      <select className={field} value={sample} onChange={event => onSample(event.target.value)}>
         <option value="">Custom grammar</option>
         {grammarSamples.map((item, index) => <option key={item.title} value={index}>{item.title}</option>)}
       </select>
@@ -544,18 +490,15 @@ function CustomGrammarForm({ onResult }) {
     <label className={label}>
       Grammar
       <textarea className={`${field} min-h-20 resize-y`} rows={3} value={grammar} required maxLength={12000}
-        spellCheck={false} onChange={event => { setGrammar(event.target.value); setSample(''); clearResult() }} />
+        spellCheck={false} onChange={event => onGrammar(event.target.value)} />
     </label>
     <label className={label}>
       Test Input
       <input className={field} value={input} maxLength={4096} spellCheck={false}
-        onChange={event => { setInput(event.target.value); setSample(''); clearResult() }} />
+        onChange={event => onInput(event.target.value)} />
     </label>
     <button className="justify-self-start !border-emerald-400/60 !bg-emerald-500/[.15] font-semibold !text-emerald-800 dark:!text-emerald-200"
-      type="submit" disabled={busy || !grammar.trim()}>{busy ? 'Parsing…' : 'Parse Grammar & Input'}</button>
-    {error && <div role="alert" className="rounded border border-rose-400/40 bg-rose-50 dark:bg-rose-950/30 p-2 text-xs text-rose-900 dark:text-rose-200">
-      REJECTED ✗ — {error}
-    </div>}
+      type="submit" disabled={Boolean(busy) || !grammar.trim()}>{busy === 'parse' ? 'Parsing…' : 'Parse Grammar & Input'}</button>
   </form>
 }
 
@@ -567,12 +510,17 @@ function GrammarVerdict({ lab }) {
   </div>
 }
 
-function GrammarDiagnostics({ lab }) {
+function GrammarDiagnostics({ lab, busy, onRepair }) {
   const { grammar_warnings: warnings = [], conflicts = [] } = lab
   if (lab.is_ll1 !== false && !warnings.length && !conflicts.length) return null
 
   return <section role="alert" className="parsing-diagnostics">
-    <h4>Grammar is not LL(1)</h4>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h4>Grammar is not LL(1)</h4>
+      <button type="button" className="parsing-repair-button" disabled={Boolean(busy)} onClick={onRepair}>
+        {busy === 'repair' ? 'Fixing grammar' : 'Auto-Fix Grammar'}
+      </button>
+    </div>
     <ul>
       {warnings.map(({ type, message }) => <li key={message}><strong>{type}</strong> · {message}</li>)}
       {conflicts.map(({ non_terminal, terminal, type }) => <li key={cellKey(non_terminal, terminal)}>
@@ -585,6 +533,12 @@ function GrammarDiagnostics({ lab }) {
 export default function ParsingLabView({ lab: editorLab, statements, sourceCode, selection, onStatementChange }) {
   const [sourceMode, setSourceMode] = useState('editor')
   const [customResult, setCustomResult] = useState(null)
+  const [sample, setSample] = useState('0')
+  const [grammar, setGrammar] = useState(grammarSamples[0].grammar)
+  const [input, setInput] = useState(grammarSamples[0].input)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(null)
+  const request = useRef(null)
   const [step, setStep] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
@@ -620,6 +574,77 @@ export default function ParsingLabView({ lab: editorLab, statements, sourceCode,
     return () => clearTimeout(timer)
   }, [playing, step, last, speed])
 
+  useEffect(() => () => request.current?.abort(), [])
+
+  function cancelRequest() {
+    request.current?.abort()
+    request.current = null
+    setBusy(null)
+    setError('')
+  }
+
+  function changeMode(mode) {
+    if (mode === sourceMode) return
+    cancelRequest()
+    setSourceMode(mode)
+  }
+
+  function editField(setField, value) {
+    cancelRequest()
+    setCustomResult(null)
+    setSample('')
+    setField(value)
+  }
+
+  function loadSample(choice) {
+    setSample(choice)
+    if (choice === '') return
+    cancelRequest()
+    setCustomResult(null)
+    setGrammar(grammarSamples[Number(choice)].grammar)
+    setInput(grammarSamples[Number(choice)].input)
+  }
+
+  async function submitGrammar(action) {
+    cancelRequest()
+    const repair = action === 'repair'
+    const grammarText = custom ? grammar : lab.grammar.join('\n')
+    const inputString = custom ? input : lab.tokens.slice(0, -1).join(' ')
+    if (!repair) setCustomResult(null)
+    const controller = new AbortController()
+    request.current = controller
+    setBusy(action)
+    try {
+      const base = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
+      const response = await fetch(base + (repair ? '/api/autofix-cfg' : '/api/parse-cfg'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ grammar_text: grammarText, input_string: inputString }),
+        signal: controller.signal,
+      })
+      const payload = await response.json()
+      if (!response.ok) {
+        throw new Error(typeof payload.detail === 'string' ? payload.detail : 'Check the grammar and input length, then try again.')
+      }
+      if (controller.signal.aborted) return
+      if (repair) {
+        setGrammar(payload.fixed_grammar)
+        setInput(inputString)
+        setSample('')
+        setSourceMode('custom')
+        setShowTable(true)
+      }
+      setCustomResult(customLab(payload))
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(failure.message)
+    } finally {
+      if (request.current === controller) {
+        request.current = null
+        setBusy(null)
+      }
+    }
+  }
+
   function goTo(next) {
     setPlaying(false)
     setStep(next)
@@ -630,15 +655,15 @@ export default function ParsingLabView({ lab: editorLab, statements, sourceCode,
       <div className="sim-heading">
         <h2>LL(1) Top-Down Parser</h2>
         {!custom && lab && <select className="sim-expression sim-statement-select" aria-label="Source statement"
-          title={lab.source} value={lab.id} onChange={event => onStatementChange(event.target.value)}>
+          title={lab.source} value={lab.id} onChange={event => { cancelRequest(); onStatementChange(event.target.value) }}>
           {statements.map(item => <option key={item.id} value={item.id}>
             Line {item.line}: {item.source}
           </option>)}
         </select>}
       </div>
       <div className="sim-switch" role="group" aria-label="Grammar source">
-        <button type="button" aria-pressed={!custom} onClick={() => setSourceMode('editor')}>Editor Code</button>
-        <button type="button" aria-pressed={custom} onClick={() => setSourceMode('custom')}>Custom CFG &amp; Samples</button>
+        <button type="button" aria-pressed={!custom} onClick={() => changeMode('editor')}>Editor Code</button>
+        <button type="button" aria-pressed={custom} onClick={() => changeMode('custom')}>Custom CFG &amp; Samples</button>
       </div>
       {lab && <div className="sim-toolbar parsing-controls" role="group" aria-label="Simulator controls">
         <div className="sim-playback">
@@ -665,17 +690,26 @@ export default function ParsingLabView({ lab: editorLab, statements, sourceCode,
         : 'Waiting for compiler analysis.'}
     </p>}
     <div className="sim-content">
-      <div hidden={!custom}><CustomGrammarForm onResult={setCustomResult} /></div>
+      {custom && <CustomGrammarForm sample={sample} grammar={grammar} input={input} busy={busy}
+        onSample={loadSample} onGrammar={value => editField(setGrammar, value)}
+        onInput={value => editField(setInput, value)} onParse={() => submitGrammar('parse')} />}
+      {error && <div role="alert" className="parsing-diagnostics">{error}</div>}
       {custom && lab && <GrammarVerdict lab={lab} />}
+      {custom && lab?.applied_fixes && <section role="status" className="sim-card grid gap-1">
+        <h3>Grammar Repair Summary</h3>
+        {lab.applied_fixes.length ? <ul className="list-disc space-y-1 pl-5 text-xs [overflow-wrap:anywhere]">
+          {lab.applied_fixes.map(fix => <li key={fix}>{fix}</li>)}
+        </ul> : <p>No automatic transformations applied.</p>}
+      </section>}
       <section className="sim-card grid gap-1" aria-label="Active CFG Rules">
         <h3>Active CFG Rules</h3>
         {rules.length ? <Grammar rules={rules} activeRule={activeRule} />
           : <p>{custom ? 'Parse the grammar to see its active productions.' : 'Select an editor statement to see its grammar.'}</p>}
       </section>
-      {lab && <GrammarDiagnostics lab={lab} />}
+      {lab && <GrammarDiagnostics lab={lab} busy={busy} onRepair={() => submitGrammar('repair')} />}
       {lab && (showTable ? <>
         <ParsingTables lab={lab} lookup={lookup} />
-        <details className="sim-card sim-history">
+        <details className="sim-card sim-history" open={lab.applied_fixes ? true : undefined}>
           <summary>Full Trace</summary>
           <Trace key={lab.id} rows={rows} step={step} tokens={lab.tokens} start={start} />
         </details>
