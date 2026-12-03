@@ -28,6 +28,10 @@ _BOUNDARIES = {"LABEL", "JUMP", "COND_JUMP", "FUNC_BEGIN", "FUNC_END", "RETURN",
 def _expression(text):
     if (not text.isascii() and unicodedata.normalize("NFKC", text) != text) or _AMBIGUOUS_FLOAT.search(text):
         return None
+    return _parse_expression(text)
+
+
+def _parse_expression(text):
     try:
         return ast.parse(text, mode="eval").body
     except (SyntaxError, ValueError, RecursionError):
@@ -227,8 +231,9 @@ def _propagation(rows, log):
                     copies[target] = (rhs, node.id if isinstance(node, ast.Name) else None)
 
 
-def _read_names(text):
-    node = _expression(text)
+def _read_names(text, node=None):
+    if node is None and unicodedata.normalize("NFKC", text) == text:
+        node = _parse_expression(text)
     if node is not None:
         return {part.id for part in ast.walk(node)
                 if isinstance(part, ast.Name) and isinstance(part.ctx, ast.Load)}
@@ -244,23 +249,65 @@ def _reads(row, target, rhs):
         branch = _BRANCH.fullmatch(instruction)
         if branch:
             return _read_names(branch[2])
+    if op in {"CALL", "PARAM"} and instruction.startswith("PARAM "):
+        argument = instruction.removeprefix("PARAM ")
+        if unicodedata.normalize("NFKC", argument) == argument:
+            return _read_names(argument, _parse_expression(f"(lambda: None)({argument})"))
+        return _read_names(argument)
     text = rhs if target is not None else instruction
-    if op in {"CALL", "PARAM", "RETURN", "PYTHON"}:
+    if op == "ASSIGN" and target is None:
+        lhs, separator, rhs = instruction.partition(" = ")
+        if separator:
+            try:
+                destination = ast.parse(f"{lhs} = None").body[0].targets[0]
+            except (SyntaxError, ValueError, RecursionError):
+                return _read_names(instruction)
+            return _read_names(lhs, destination) | _read_names(rhs)
+    if op in {"CALL", "RETURN", "PYTHON"}:
         text = _TAC_PREFIX.sub("", text)
+    if op == "ASSIGN" and text.startswith(("CONCAT ", "FORMAT ")) and _parse_expression(text) is None:
+        text = text.split(" ", 1)[1]
     return _read_names(text)
 
 
-def _successors(rows):
-    labels = {row["instruction"].split()[-1].rstrip(":"): position
-              for position, row in enumerate(rows) if row["op"] == "LABEL"}
+def _parameter_declarations(rows):
+    for position, row in enumerate(rows):
+        if row["op"] != "FUNC_BEGIN":
+            continue
+        end = position + 1
+        while end < len(rows) and rows[end]["op"] == "PARAM":
+            end += 1
+        # Python IR uses PARAM for both formal parameters and call arguments.
+        # If the function starts with a call, its arity identifies the trailing arguments.
+        declaration_end = end
+        if end < len(rows) and rows[end]["op"] == "CALL":
+            call = re.fullmatch(r"(?:\w+ = )?CALL .+, (\d+)", rows[end]["instruction"])
+            if call:
+                declaration_end = max(position + 1, end - int(call[1]))
+        yield from range(position + 1, declaration_end)
+
+
+def get_used_vars(instructions):
+    """Return the names read by the supplied TAC dictionaries."""
+    declarations = set(_parameter_declarations(instructions))
+    return {name for position, row in enumerate(instructions) if position not in declarations
+            for name in _reads(row, *_assignment(row))}
+
+
+def _function_ends(rows):
     functions = []
-    function_ends = {}
+    ends = {}
     for position, row in enumerate(rows):
         if row["op"] == "FUNC_BEGIN":
             functions.append(position)
         elif row["op"] == "FUNC_END" and functions:
-            function_ends[functions.pop()] = position
+            ends[functions.pop()] = position
+    return ends
 
+
+def _successors(rows, function_ends):
+    labels = {row["instruction"].split()[-1].rstrip(":"): position
+              for position, row in enumerate(rows) if row["op"] == "LABEL"}
     for position, row in enumerate(rows):
         op = row["op"]
         following = function_ends.get(position, position) + 1
@@ -274,10 +321,60 @@ def _successors(rows):
         yield edges
 
 
+def _has_exception_regions(rows):
+    return any(row["op"] == "PYTHON" and row["instruction"].startswith("TRY_BEGIN ")
+               for row in rows)
+
+
+def _remove_unreachable(rows, log):
+    simplified = []
+    for row in rows:
+        branch = _BRANCH.fullmatch(row["instruction"]) if row["op"] == "COND_JUMP" else None
+        if branch:
+            prefix, condition, jump = branch.groups()
+            guard = prefix.strip().upper()
+            value = _literal(_expression(condition))
+            if guard in {"IF", "IF_TRUE", "IF_FALSE"} and value is not _MISSING:
+                taken = bool(value) == (guard != "IF_FALSE")
+                _record(log, row, "Unreachable Branch Removal", jump.strip() if taken else "",
+                        "Simplified a jump with a constant condition.", "JUMP")
+                if not taken:
+                    continue
+        simplified.append(row)
+
+    # Exception handlers and finally blocks have implicit incoming edges.
+    if not simplified or _has_exception_regions(simplified):
+        return simplified
+
+    function_ends = _function_ends(simplified)
+    successors = list(_successors(simplified, function_ends))
+    reachable = set()
+    pending = [0]
+    while pending:
+        position = pending.pop()
+        if position in reachable:
+            continue
+        reachable.add(position)
+        pending.extend(successors[position])
+        if position in function_ends:
+            pending.extend((position + 1, function_ends[position]))
+
+    remaining = []
+    for position, row in enumerate(simplified):
+        if position in reachable:
+            remaining.append(row)
+        else:
+            _record(log, row, "Unreachable Branch Removal", "",
+                    "Removed an unreachable instruction.")
+    return remaining
+
+
 def _dead_stores(rows, log):
     assignments = [_assignment(row) for row in rows]
-    reads = [_reads(row, *assignment) for row, assignment in zip(rows, assignments)]
-    successors = list(_successors(rows))
+    declarations = set(_parameter_declarations(rows))
+    reads = [set() if position in declarations else _reads(row, *assignments[position])
+             for position, row in enumerate(rows)]
+    successors = list(_successors(rows, _function_ends(rows)))
     predecessors = [[] for _ in rows]
     for position, edges in enumerate(successors):
         for successor in edges:
@@ -304,23 +401,32 @@ def _dead_stores(rows, log):
     # Function bodies may read bindings from enclosing scopes. The TAC does
     # not encode captures or the exceptional edges of opaque Python regions.
     scopes = [None]
+    parents = {}
     scope_reads = defaultdict(set)
+    bindings = defaultdict(set)
     row_scopes = []
     for position, row in enumerate(rows):
         if row["op"] == "FUNC_BEGIN":
+            parents[position] = scopes[-1]
             scopes.append(position)
-        row_scopes.append(scopes[-1])
-        scope_reads[scopes[-1]].update(reads[position])
+        scope = scopes[-1]
+        row_scopes.append(scope)
+        scope_reads[scope].update(reads[position])
+        target = assignments[position][0]
+        if target is not None:
+            bindings[scope].add(target)
+        elif position in declarations:
+            bindings[scope].add(row["instruction"].removeprefix("PARAM "))
         if row["op"] == "FUNC_END" and len(scopes) > 1:
             scopes.pop()
-    read_scopes = defaultdict(set)
-    for scope, names in scope_reads.items():
-        for name in names:
-            read_scopes[name].add(scope)
-    opaque_reads = set().union(*reads) if any(
-        row["op"] == "PYTHON" and row["instruction"].startswith("TRY_BEGIN ")
-        for row in rows
-    ) else set()
+    captured = defaultdict(set)
+    for scope in parents:
+        for name in scope_reads[scope] - bindings[scope]:
+            owner = parents[scope]
+            while owner is not None and name not in bindings[owner]:
+                owner = parents[owner]
+            captured[owner].add(name)
+    opaque_reads = get_used_vars(rows) if _has_exception_regions(rows) else set()
 
     external_bindings = set().union(*(names for row, names in zip(rows, reads)
                                       if row["op"] == "PYTHON"
@@ -329,11 +435,11 @@ def _dead_stores(rows, log):
     remaining = []
     for position, row in enumerate(rows):
         target, rhs = assignments[position]
-        if (target is not None and row["op"] in {"ASSIGN", "BINOP"}
+        if (target is not None and row["op"] in {"ASSIGN", "BINOP", "PYTHON"}
                 and target not in live_out[position] and target not in opaque_reads
                 and target not in external_bindings
-                and not (read_scopes.get(target, set()) - {row_scopes[position]})
-                and _side_effect_free(_expression(rhs))):
+                and target not in captured[row_scopes[position]]
+                and _side_effect_free(_parse_expression(rhs) or _parse_expression(rhs.removeprefix("CONCAT ")))):
             _record(log, row, "Dead Code Elimination", "",
                     f"Dead Code Elimination: removed unused assignment to '{target}'")
         else:
@@ -355,14 +461,15 @@ def optimize_tac(instructions):
     log = []
     # AutoFix can bind names that look like Python literals in the shared TAC.
     if not any(_assignment(row)[0] in {"True", "False", "None"} for row in rows):
-        while True:
+        changed = True
+        while changed:
             previous_changes = len(log)
             _constant_folding(rows, log)
             _algebraic_simplification(rows, log)
             _propagation(rows, log)
+            rows = _remove_unreachable(rows, log)
             rows = _dead_stores(rows, log)
-            if len(log) == previous_changes:
-                break
+            changed = len(log) != previous_changes
     original, optimized = len(instructions), len(rows)
     for index, row in enumerate(rows):
         row["index"] = index
